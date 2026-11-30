@@ -36,7 +36,7 @@ import {
 } from "../../styles/legacy/chatPopup.style";
 
 const HTTP_BASE_URL = (
-  process.env.REACT_APP_API_BASE_URL || "http://localhost:8111"
+  process.env.REACT_APP_API_BASE_URL ?? "http://localhost:8111"
 ).replace(/\/+$/, "");
 const WS_BASE_URL = HTTP_BASE_URL
   ? HTTP_BASE_URL.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:")
