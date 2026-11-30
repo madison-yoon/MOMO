@@ -93,7 +93,9 @@ $backupDir = Join-Path (Split-Path $repoRoot -Parent) "momo-env-backup-$timestam
 if ($sourcePaths.Count -gt 0) {
     New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
     foreach ($file in $sourcePaths) {
-        Copy-Item -LiteralPath $file -Destination (Join-Path $backupDir (Split-Path $file -Leaf)) -Force
+        $relative = $file.Substring($repoRoot.Length).TrimStart("\", "/")
+        $backupName = $relative -replace "[/\\]", "__"
+        Copy-Item -LiteralPath $file -Destination (Join-Path $backupDir $backupName) -Force
     }
 }
 
