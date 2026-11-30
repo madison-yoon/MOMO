@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const HM_DOMAIN = (process.env.REACT_APP_API_BASE_URL || "http://localhost:8111").replace(/\/+$/, "");
+const HM_DOMAIN = (process.env.REACT_APP_API_BASE_URL ?? "http://localhost:8111").replace(/\/+$/, "");
 
 // ========================================
 // 인증 관리
