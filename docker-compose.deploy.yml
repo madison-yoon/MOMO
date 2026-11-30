@@ -47,7 +47,8 @@ services:
       DB_URL: ${DOCKER_DB_URL:?Set DOCKER_DB_URL in the root .env}
       DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in the root .env}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in the root .env}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-update}
+      # Production must not mutate an existing schema implicitly. Apply reviewed migrations separately.
+      SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-none}
       SPRING_JPA_SHOW_SQL: ${SPRING_JPA_SHOW_SQL:-false}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env}
       JWT_ACCESS_EXP_MS: ${JWT_ACCESS_EXP_MS:-1800000}
