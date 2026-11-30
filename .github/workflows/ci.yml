@@ -2,7 +2,6 @@ name: MOMO Build and Test
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main, feature/recommend-catalog-3month, feature/ui-redesign]
 
