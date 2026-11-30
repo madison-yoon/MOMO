@@ -104,6 +104,12 @@ jobs:
         run: |
           cp .env.example .env
           docker compose --env-file .env config --quiet
+          if [ -f docker-compose.https.yml ]; then
+            docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
+          fi
+          if compgen -G 'server/scripts/*.sh' > /dev/null; then
+            bash -n server/scripts/*.sh
+          fi
 
       - name: Build Spring Boot image
         uses: docker/build-push-action@v7.4.0
