@@ -20,3 +20,10 @@ MOMO-RAG/.idea/
 /config/firebase-service-account.json
 /momo-data/
 /logs/
+
+
+# Generated server-only deployment configuration and state
+/nginx/https.conf
+/server/.deploy-state
+/server/.deploy.lock
+/server/certbot-webroot/

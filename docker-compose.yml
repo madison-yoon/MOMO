@@ -120,7 +120,8 @@ services:
     ports:
       - "${WEB_PORT:-80}:80"
     volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${NGINX_CONFIG_FILE:-./nginx/default.conf}:/etc/nginx/conf.d/default.conf:ro
+      - ./server/certbot-webroot:/var/www/certbot:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"]
       interval: 10s
