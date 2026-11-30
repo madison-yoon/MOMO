@@ -19,13 +19,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\remove-nested-git.ps1
 기존 로컬 설정을 새 파일로 옮길 때는 저장소 루트에서 다음 스크립트를 한 번 실행한다.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\\scripts\\merge-env-files.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\merge-env-files.ps1
 ```
 
 이 스크립트는 루트 `.env.example`을 기준으로 루트 `.env`를 만들고, `momo-backend/.env`와 `MOMO-RAG/.env`에 있던 값을 합친다. `RAG_SERVICE_TOKEN`은 공통 `SERVICE_TOKEN`으로 통합한다. 같은 키에 서로 다른 값이 있으면 값을 임의로 선택하지 않고 중단한다. 기존 파일은 저장소 바깥의 백업 폴더에 복사한 뒤 하위 `.env`만 삭제한다.
 
 1. 스크립트가 완료되면 루트 `.env`의 DB 주소·계정·비밀번호·JWT 서명키와 외부 API 키를 확인한다.
-2. Firebase 서비스 계정 파일은 `config/firebase-service-account.json`에 둔다. 이 파일은 Git에 커밋하지 않는다.
+2. Firebase 서비스 계정 파일은 `config/firebase-service-account.json`에 두는 것을 기본으로 한다. 기존 `momo-backend/config/firebase-service-account.json` 경로도 백엔드에서 자동 탐색하며, 파일은 Git에 커밋하지 않는다.
 3. 백엔드와 RAG 폴더에는 별도 `.env`를 두지 않는다.
 4. 실제 `.env`는 로컬과 서버에 각각 생성하며 저장소에 올리지 않는다.
 
