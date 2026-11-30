@@ -12,3 +12,11 @@ MOMO-RAG/.venv/
 **/*.py[cod]
 **/.pytest_cache/
 MOMO-RAG/.idea/
+
+
+# Local secrets and runtime data
+/.env
+**/firebase-service-account.json
+/config/firebase-service-account.json
+/momo-data/
+/logs/
