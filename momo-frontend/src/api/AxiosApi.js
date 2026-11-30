@@ -36,7 +36,7 @@ const guardSessionAdapter = (config) => {
 
 // 인증이 필요 없는 API
 const isExcludedAuthRequest = (url = "") => {
-  const path = new URL(url, HM_DOMAIN).pathname;
+  const path = new URL(url, HM_DOMAIN || window.location.origin).pathname;
   return ["/api/auth/signup", "/api/auth/login", "/api/auth/reissue"].includes(path)
     || /^\/api\/auth\/(kakao|naver|google)(\/authorize)?$/.test(path)
     || /^\/api\/auth\/exists\/id\/[^/]+$/.test(path);
