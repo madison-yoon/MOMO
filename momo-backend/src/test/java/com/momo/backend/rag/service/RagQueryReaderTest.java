@@ -30,7 +30,7 @@ import static org.mockito.Mockito.*;
 @DataJpaTest(showSql = false, properties = {
         "spring.datasource.url=jdbc:h2:mem:rag-query-reader;DB_CLOSE_DELAY=-1;MODE=MySQL",
         "spring.datasource.driver-class-name=org.h2.Driver", "spring.datasource.username=sa",
-        "spring.datasource.password=", "spring.jpa.hibernate.ddl-auto=create-drop"})
+        "spring.datasource.password=", "spring.jpa.hibernate.ddl-auto=create-drop", "RAG_QUERY_ENABLED=true"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({RagQueryReader.class, RagQueryService.class, RagQueryBudget.class, RagQueryReaderTest.ClientConfig.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
