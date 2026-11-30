@@ -143,14 +143,80 @@ class DailyBudget:
 
 
 _deadline = ContextVar("rag_deadline", default=None)
+_request_id = ContextVar("rag_request_id", default=None)
+
+
+@contextmanager
+def diagnostic_stage(operation):
+    """실패한 외부 처리의 허용된 메타데이터만 기록하고 원래 예외를 그대로 전달한다."""
+    started = time.monotonic()
+    try:
+        yield
+    except ExternalServiceError as failure:
+        # 안쪽 단계가 이미 기록한 오류를 상위 호출에서 중복 분류하지 않는다.
+        if not getattr(failure, "_rag_diagnostic_logged", False):
+            try:
+                _log_failure(operation, started, failure)
+                failure._rag_diagnostic_logged = True
+            except Exception:
+                # 로그 처리 실패가 기존 오류의 종류와 API 응답을 바꾸지 않게 한다.
+                pass
+        raise
+
+
+def _log_failure(operation, started, failure):
+    """예외 메시지·traceback·요청 내용은 읽거나 출력하지 않는다."""
+    origin = failure
+    deadline_exceeded = False
+    seen = set()
+    while isinstance(origin, ExternalServiceError) and id(origin) not in seen:
+        seen.add(id(origin))
+        deadline_exceeded |= getattr(origin, "_rag_deadline_exceeded", False)
+        if origin.__cause__ is None:
+            break
+        origin = origin.__cause__
+    name = type(origin).__name__
+    name = name if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", name) else "Exception"
+    status = getattr(origin, "status_code", None)
+    status = status if type(status) is int and 100 <= status <= 599 else None
+    mongo_code = getattr(origin, "code", None)
+    mongo_code = (mongo_code if operation == "atlas_search" and type(mongo_code) is int
+                  and 0 <= mongo_code <= 2147483647 else None)
+    code = "request_deadline" if deadline_exceeded else "unknown"
+    if status == 429:
+        # SDK 버전별 code/body 구조 차이를 수용하되 고정된 두 값만 공개한다.
+        body = getattr(origin, "body", None)
+        body = body if isinstance(body, dict) else {}
+        nested = body.get("error")
+        nested = nested if isinstance(nested, dict) else {}
+        candidates = [getattr(origin, "code", None), body.get("code"), body.get("type"),
+                      nested.get("code"), nested.get("type")]
+        for candidate in candidates:
+            if isinstance(candidate, str) and candidate in {"insufficient_quota", "rate_limit_exceeded"}:
+                code = candidate
+                break
+    now = time.monotonic()
+    deadline = _deadline.get()
+    data = {"stage": "deadline" if deadline_exceeded else operation,
+            "operation": operation, "origin": name, "http_status": status,
+            "mongo_code": mongo_code, "error_code": code,
+            "elapsed_ms": round(max(0, now - started) * 1000, 1),
+            "remaining_ms": None if deadline is None else round(max(0, deadline - now) * 1000, 1),
+            "request_id": _request_id.get() or uuid.uuid4().hex}
+    logging.getLogger(__name__).warning(
+        "RAG failure stage=%s operation=%s origin=%s http_status=%s mongo_code=%s "
+        "error_code=%s elapsed_ms=%s remaining_ms=%s request_id=%s",
+        *data.values(), extra=data)
 
 
 @contextmanager
 def request_budget(seconds):
     token = _deadline.set(time.monotonic() + seconds)
+    request_token = _request_id.set(uuid.uuid4().hex)
     try:
         yield
     finally:
+        _request_id.reset(request_token)
         _deadline.reset(token)
 
 
@@ -158,7 +224,9 @@ def remaining_timeout(seconds):
     deadline = _deadline.get()
     remaining = seconds if deadline is None else min(seconds, deadline - time.monotonic())
     if remaining <= 0:
-        raise ExternalServiceError("요청 처리 시간 예산을 초과했습니다.")
+        failure = ExternalServiceError("요청 처리 시간 예산을 초과했습니다.")
+        failure._rag_deadline_exceeded = True
+        raise failure
     return remaining
 
 
@@ -229,6 +297,7 @@ class AtlasEngine:
                         and math.isfinite(v) for v in vector)
                 and any(v != 0 for v in vector))
 
+    @diagnostic_stage("embedding")
     def _embeddings(self, texts):
         """한 배치를 한 SDK 요청으로 전송하고 응답의 순서·개수·벡터를 검증한다."""
         timeout = remaining_timeout(self.settings.embedding_timeout_seconds)
@@ -340,11 +409,12 @@ class AtlasEngine:
                     "limit": k, "filter": {"reviewId": {"$in": ids}, "active": True}}},
                     {"$set": {"score": {"$meta": "vectorSearchScore"}}},
                     {"$project": {"embedding": 0}}]
-        try:
-            with self.mongo_operation():
-                docs = list(self.collection.aggregate(pipeline))
-        except Exception as failure:
-            raise ExternalServiceError("리뷰 검색 서비스를 사용할 수 없습니다.") from failure
+        with diagnostic_stage("atlas_search"):
+            try:
+                with self.mongo_operation():
+                    docs = list(self.collection.aggregate(pipeline))
+            except Exception as failure:
+                raise ExternalServiceError("리뷰 검색 서비스를 사용할 수 없습니다.") from failure
         results = []
         seen = set()
         for doc in docs:
@@ -365,18 +435,19 @@ class AtlasEngine:
 
     def _chat(self, system, data, *, rewrite=False):
         """재작성과 생성을 같은 일일 LLM 한도로 보호하며 출력과 시간을 제한한다."""
-        seconds = self.settings.rewrite_timeout_seconds if rewrite else self.settings.answer_timeout_seconds
-        timeout = remaining_timeout(seconds)
-        self.budget.spend("llm")
-        try:
-            result = self.api.chat.completions.create(
-                model=self.settings.openai_chat_model, temperature=0,
-                max_completion_tokens=80 if rewrite else 500, timeout=timeout,
-                messages=[{"role": "system", "content": system},
-                          {"role": "user", "content": json.dumps(data, ensure_ascii=False)}])
-            return (result.choices[0].message.content or "").strip()
-        except Exception as failure:
-            raise ExternalServiceError("AI 답변 서비스를 사용할 수 없습니다.") from failure
+        with diagnostic_stage("rewrite" if rewrite else "generate"):
+            seconds = self.settings.rewrite_timeout_seconds if rewrite else self.settings.answer_timeout_seconds
+            timeout = remaining_timeout(seconds)
+            self.budget.spend("llm")
+            try:
+                result = self.api.chat.completions.create(
+                    model=self.settings.openai_chat_model, temperature=0,
+                    max_completion_tokens=80 if rewrite else 500, timeout=timeout,
+                    messages=[{"role": "system", "content": system},
+                              {"role": "user", "content": json.dumps(data, ensure_ascii=False)}])
+                return (result.choices[0].message.content or "").strip()
+            except Exception as failure:
+                raise ExternalServiceError("AI 답변 서비스를 사용할 수 없습니다.") from failure
 
     def rewrite(self, question):
         return self._chat("영화 리뷰 검색에 필요한 핵심 단어만 짧은 한 줄로 반환한다. "
