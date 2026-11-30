@@ -14,14 +14,15 @@
     "react-router-dom": "^7.18.5",
     "react-scripts": "^5.0.1",
     "styled-components": "^6.1.13",
-    "web-vitals": "^2.1.4"
+    "web-vitals": "^2.1.4",
+    "dotenv": "^10.0.0"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "start:shared": "set REACT_APP_API_BASE_URL=http://192.168.0.166:8111&& react-scripts start",
-    "start:local": "set REACT_APP_API_BASE_URL=http://localhost:8111&& react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
+    "start": "node scripts/load-root-env.js start",
+    "start:shared": "node scripts/load-root-env.js start --shared",
+    "start:local": "node scripts/load-root-env.js start --local",
+    "build": "node scripts/load-root-env.js build",
+    "test": "node scripts/load-root-env.js test",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {
