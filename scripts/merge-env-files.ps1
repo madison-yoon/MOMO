@@ -1,4 +1,4 @@
-# Merge legacy per-service .env files into the single MOMO root .env.
+# Merge legacy backend, frontend, and RAG .env files into the single MOMO root .env.
 # Existing values are backed up outside the repository before legacy files are removed.
 $ErrorActionPreference = "Stop"
 
@@ -16,6 +16,7 @@ $templatePath = Join-Path $repoRoot ".env.example"
 $rootEnvPath = Join-Path $repoRoot ".env"
 $legacyPaths = @(
     (Join-Path $repoRoot "momo-backend/.env"),
+    (Join-Path $repoRoot "momo-frontend/.env"),
     (Join-Path $repoRoot "MOMO-RAG/.env")
 )
 if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) {
