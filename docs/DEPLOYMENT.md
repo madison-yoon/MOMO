@@ -6,19 +6,13 @@ MOMO는 루트 Git 저장소 하나로 관리한다. `momo-backend`, `momo-front
 
 현재 원격 저장소에는 Git 서브모듈과 `.gitmodules`가 없다. 루트 `.git`은 유지해야 한다. 하위 폴더에 과거 개별 clone에서 남은 `.git` 메타데이터가 로컬에 있을 때만 정리 스크립트를 실행한다.
 
-PowerShell에서 저장소 루트 기준으로 먼저 탐지만 한다.
+PowerShell에서 MOMO 저장소 루트 기준으로 실행하면 세 하위 폴더에 남아 있는 기존 Git 메타데이터를 바로 삭제한다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\remove-nested-git.ps1
 ```
 
-출력 내용을 확인한 뒤 하위 저장소의 별도 커밋 이력이 더 이상 필요할 때만 다음 명령을 실행한다.
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\remove-nested-git.ps1 -Apply
-```
-
-이 스크립트는 세 하위 디렉터리의 `.git` 메타데이터만 대상으로 한다. 소스 파일은 삭제하지 않는다. 루트 `.git`은 절대 삭제하지 않는다.
+대상은 `momo-backend/.git`, `momo-frontend/.git`, `MOMO-RAG/.git`뿐이다. 해당 하위 저장소의 독립 Git 이력은 제거하고 소스 파일은 유지한다. MOMO 전체 저장소를 관리하는 루트 `.git`은 보존한다.
 
 ## 환경변수 파일 하나로 통합
 
