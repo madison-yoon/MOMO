@@ -28,7 +28,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
     // 무료 오픈소스 인메모리 캐시
-    implementation 'com.github.ben-manes.caffeine:caffeine:3.2.2'
+    implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
 
     // Google Cloud 라이브러리 버전 관리
     implementation platform('com.google.cloud:libraries-bom:26.88.1')
