@@ -57,7 +57,22 @@ if ! flock -n 9; then
   exit 1
 fi
 
+read_env() {
+  local key="$1"
+  grep -m1 "^$key=" "$ENV_FILE" | cut -d= -f2- || true
+}
+EC2_PROFILE="$(read_env MOMO_EC2_PROFILE)"
+EC2_PROFILE="${EC2_PROFILE:-micro}"
+RAG_ENABLED="$(read_env RAG_ENABLED)"
+RAG_ENABLED="${RAG_ENABLED:-false}"
+
 compose_files=(-f "$APP_DIR/docker-compose.deploy.yml")
+if [[ "$EC2_PROFILE" == "micro" ]]; then
+  compose_files+=(-f "$APP_DIR/docker-compose.micro.yml")
+fi
+if [[ "$RAG_ENABLED" == "true" ]]; then
+  export COMPOSE_PROFILES=rag
+fi
 dc() {
   docker compose --project-directory "$APP_DIR" --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
 }
