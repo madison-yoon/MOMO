@@ -5,12 +5,12 @@
 - AWS 리전: 서울(ap-northeast-2)
 - OS: Ubuntu Server 24.04 LTS, x86_64
 - 권장 시작 사양: t3.medium(2 vCPU / 4 GiB RAM), gp3 30 GiB
-- 외부 공개: Nginx 컨테이너의 TCP 80만 공개
-- 컨테이너: Nginx/React, Spring Boot, FastAPI RAG, MySQL 8.4
+- 외부 공개: Nginx 컨테이너만 호스트 TCP 80을 공개 (HTTPS 사용 시 443 추가)
+- 컨테이너: 비루트 Nginx/React, Spring Boot, FastAPI RAG, MySQL 8.4
 - 데이터: MySQL, 포스터, 채팅 이미지를 각각 Docker named volume에 보존
 - 도메인이 준비되기 전에는 공인 IPv4 + HTTP를 사용한다. 도메인 연결 전에는 HTTPS와 소셜 OAuth 운영 콜백을 완료할 수 없다.
 
-RDS, NAT Gateway, Load Balancer는 초기 구성에서 사용하지 않는다. MySQL 포트(3306), Spring Boot(8111), RAG(8000)는 호스트 포트로 공개하지 않는다.
+RDS, NAT Gateway, Load Balancer는 초기 구성에서 사용하지 않는다. MySQL은 internal 전용 Docker 네트워크에 두고 MySQL 포트(3306), Spring Boot(8111), RAG(8000)는 호스트 포트로 공개하지 않는다. Backend만 애플리케이션망과 DB망 양쪽에 연결한다.
 
 ## 2. EC2 보안 그룹
 
@@ -192,6 +192,18 @@ bash server/scripts/deploy.sh <40자리-main-commit-sha>
 
 - MySQL은 정기적으로 논리 백업하고 EC2 인스턴스 외부의 안전한 위치에 복사한다.
 - 포스터와 채팅 이미지 named volume도 별도로 백업한다.
+- 저장소의 `server/scripts/backup.sh`는 DB 덤프와 두 파일 볼륨을 별도 압축하고 SHA-256 체크섬을 생성한다.
+- AWS S3 백업을 사용할 때는 퍼블릭 액세스를 모두 차단한 전용 버킷, 버전 관리, 기본 암호화, 수명 주기 정책을 설정하고 EC2 인스턴스 프로파일에 해당 버킷 경로의 최소 S3 권한만 부여한다. KMS를 사용하면 KMS 암호화·복호화 권한도 최소 범위로 추가한다.
+- EC2에서 `MOMO_BACKUP_S3_URI=s3://<전용-백업-버킷>/momo`를 지정하고 `MOMO_BACKUP_KMS_KEY_ID`를 사용할 경우 KMS 키 ID를 입력한다. 둘 다 비워 두면 백업 파일은 EC2 로컬에만 남으므로 인스턴스 장애 복구 수단이 되지 않는다.
+- systemd 백업 예약은 다음처럼 설치한다.
+  ```bash
+  sudo install -m 0644 server/systemd/momo-backup.service /etc/systemd/system/
+  sudo install -m 0644 server/systemd/momo-backup.timer /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now momo-backup.timer
+  systemctl list-timers momo-backup.timer
+  ```
+- 최초 백업 이후에는 별도 복구 환경에서 DB와 파일 아카이브를 실제로 복원하는 리허설을 수행한다. 체크섬 검증만으로 복구 가능성이 증명되지는 않는다.
 - docker compose down -v는 DB와 파일 볼륨을 삭제하므로 운영에서 실행하지 않는다.
 - EC2 한 대 구성은 단일 장애 지점이다. 중요한 데이터가 생기면 별도 백업 및 복구 리허설을 먼저 수행한다.
 - 도메인 연결 후 A 레코드를 EC2 공인 IP에 연결하고 80/443을 설정한 뒤 HTTPS 구성을 적용한다.
