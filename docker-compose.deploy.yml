@@ -61,6 +61,7 @@ services:
       - momo-mysql-data:/var/lib/mysql
       - ./server/scripts/mysql-healthcheck.sh:/usr/local/bin/mysql-healthcheck.sh:ro
       - ./server/scripts/mysql-schema-check.sh:/usr/local/bin/mysql-schema-check.sh:ro
+      - ./server/scripts/mysql-baseline-check.sh:/usr/local/bin/mysql-baseline-check.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "sh /usr/local/bin/mysql-healthcheck.sh"]
       interval: 10s
@@ -91,6 +92,10 @@ services:
       # Production: schema changes must be applied through an explicit migration.
       SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-validate}
       SPRING_JPA_SHOW_SQL: ${SPRING_JPA_SHOW_SQL:-false}
+      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: ${SPRING_FLYWAY_BASELINE_ON_MIGRATE:-true}
+      SPRING_FLYWAY_BASELINE_VERSION: ${SPRING_FLYWAY_BASELINE_VERSION:-20261130}
+      SPRING_FLYWAY_CLEAN_DISABLED: "true"
       SPRINGDOC_API_DOCS_ENABLED: ${SPRINGDOC_API_DOCS_ENABLED:-false}
       SPRINGDOC_SWAGGER_UI_ENABLED: ${SPRINGDOC_SWAGGER_UI_ENABLED:-false}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env}
