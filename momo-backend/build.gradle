@@ -25,6 +25,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-websocket'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
     // 무료 오픈소스 인메모리 캐시
     implementation 'com.github.ben-manes.caffeine:caffeine:3.2.2'
@@ -50,6 +51,10 @@ dependencies {
     // Lombok
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
+
+    // 버전 기반 DB 마이그레이션. MySQL 8.x 전용 엔진 모듈을 명시적으로 포함한다.
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
 
     // 운영 데이터베이스
     runtimeOnly 'com.mysql:mysql-connector-j'
@@ -81,6 +86,16 @@ dependencies {
 // JUnit 테스트 실행 설정
 tasks.named('test') {
     useJUnitPlatform()
+    // Unit/repository tests use H2. MySQL-specific Flyway SQL is exercised only by
+    // the Docker Compose production integration job, which explicitly enables Flyway.
+    systemProperty 'spring.flyway.enabled', 'false'
+    testLogging {
+        events "failed"
+        exceptionFormat "full"
+        showExceptions true
+        showCauses true
+        showStackTraces true
+    }
 }
 
 // Windows 명령어 길이 제한(Error 206) 우회

@@ -2,7 +2,6 @@ name: MOMO Build and Test
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main, feature/recommend-catalog-3month, feature/ui-redesign]
 
@@ -24,6 +23,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
       - name: Run backend tests
         run: bash ./gradlew test
       - name: Build backend executable jar
@@ -36,7 +36,6 @@ jobs:
       run:
         working-directory: MOMO-RAG
     env:
-      # CI는 실제 Atlas/OpenAI 인증정보를 사용하지 않는다.
       RAG_ENGINE: stub
       SERVICE_TOKEN: ci-test-only
       OPENAI_API_KEY: ""
@@ -69,7 +68,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: yarn
           cache-dependency-path: momo-frontend/yarn.lock
       - name: Activate the project's Yarn version
@@ -82,3 +81,335 @@ jobs:
         run: CI=true yarn test --watchAll=false
       - name: Build frontend
         run: yarn build
+
+  docker-build:
+    name: Docker Compose Production Integration
+    needs: [backend, python-rag, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DOCKER_DB_URL: jdbc:mysql://127.0.0.1:3306/momo_ci?serverTimezone=Asia/Seoul
+      DB_USERNAME: ci
+      DB_PASSWORD: ci-password
+      MYSQL_ROOT_PASSWORD: ci-root-password
+      MYSQL_DATABASE: momo_ci
+      JWT_SECRET: Y2ktb25seS1qdW1teS1qd3Qtc2VjcmV0LTMyLWJ5dGVzISE=
+      SERVICE_TOKEN: ci-service-token
+      FIREBASE_CREDENTIALS_HOST_PATH: /tmp/firebase-ci.json
+      WEB_PORT: "18080"
+      MOMO_CORS_ALLOWED_ORIGINS: http://127.0.0.1:18080
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Prepare isolated deployment environment
+        run: |
+          cp .env.example .env
+          sed -i 's/^DB_USERNAME=.*/DB_USERNAME=ci/' .env
+          sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=ci-password/' .env
+          sed -i 's/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=ci-root-password/' .env
+          sed -i 's/^MYSQL_DATABASE=.*/MYSQL_DATABASE=momo_ci/' .env
+          sed -i 's/^JWT_SECRET=.*/JWT_SECRET=Y2ktb25seS1qdW1teS1qd3Qtc2VjcmV0LTMyLWJ5dGVzISE=/' .env
+          sed -i 's/^SERVICE_TOKEN=.*/SERVICE_TOKEN=ci-service-token/' .env
+          sed -i 's/^FIREBASE_CREDENTIALS_HOST_PATH=.*/FIREBASE_CREDENTIALS_HOST_PATH=\/tmp\/firebase-ci.json/' .env
+          sed -i 's/^WEB_PORT=.*/WEB_PORT=18080/' .env
+          sed -i 's#^MOMO_CORS_ALLOWED_ORIGINS=.*#MOMO_CORS_ALLOWED_ORIGINS=http://127.0.0.1:18080#' .env
+          printf '{}' > /tmp/firebase-ci.json
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml config --quiet
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.validation.yml config --quiet
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml config --quiet
+          bash -n server/scripts/*.sh
+          sh -n server/scripts/mysql-healthcheck.sh
+          sh -n server/scripts/mysql-baseline-check.sh
+          sh -n server/scripts/mysql-schema-check.sh
+
+      - name: Build production images and start the database plus RAG
+        run: |
+          COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
+          $COMPOSE build
+          $COMPOSE up -d --wait --wait-timeout 180 mysql rag
+
+      - name: Prepare a disposable legacy schema and execute Flyway migration
+        run: |
+          COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
+          $COMPOSE exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot "$MYSQL_DATABASE"' < server/scripts/mysql-baseline-fixture.sql
+          $COMPOSE exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
+          $COMPOSE up -d --no-deps --wait --wait-timeout 300 backend
+          $COMPOSE exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
+          $COMPOSE exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; test "$(mysql -uroot "$MYSQL_DATABASE" -Nse "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN (20261201, 20261202) AND success = 1")" = "2"'
+
+      - name: Recreate backend with production Hibernate validate policy
+        run: |
+          COMPOSE_VALIDATION="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.validation.yml"
+          $COMPOSE_VALIDATION up -d --no-deps --force-recreate --wait --wait-timeout 300 backend
+          $COMPOSE_VALIDATION exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
+          $COMPOSE_VALIDATION exec -T backend sh -c 'curl --fail --silent --show-error http://127.0.0.1:8111/actuator/health/readiness >/dev/null'
+
+      - name: Start Nginx only after the migrated backend is healthy
+        run: |
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml up -d --no-deps --wait --wait-timeout 120 frontend
+
+      - name: Verify the MySQL healthcheck and schema preflight
+        run: |
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot -e "CREATE DATABASE momo_schema_check CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"'
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot momo_schema_check' < server/scripts/mysql-schema-fixture.sql
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_ROOT_PASSWORD" MYSQL_DATABASE=momo_schema_check; sh /usr/local/bin/mysql-schema-check.sh'
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot -e "CREATE DATABASE momo_schema_invalid; CREATE TABLE momo_schema_invalid.users (id BIGINT NOT NULL PRIMARY KEY)"'
+          if docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_ROOT_PASSWORD" MYSQL_DATABASE=momo_schema_invalid; sh /usr/local/bin/mysql-schema-check.sh'; then
+            echo "Schema preflight가 잘못된 DB를 통과시켰습니다." >&2
+            exit 1
+          fi
+
+      - name: Verify RAG health, Nginx REST routing, signup, and login
+        id: app-smoke
+        run: |
+          COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
+          $COMPOSE exec -T rag python -c 'import json,urllib.request; value=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health",timeout=5)); assert value["ready"] is True and value["engine"] == "stub", value'
+          INDEX_RESPONSE="$(printf '%s' '{"review_id":987654,"movie_code":"CI000001","title":"CI integration review","content":"A controlled integration smoke test for the internal RAG network."}' | $COMPOSE exec -T backend sh -c 'curl --fail --silent --show-error -X POST http://rag:8000/index -H "X-Service-Token: $RAG_SERVICE_TOKEN" -H "Content-Type: application/json" -d @-')"
+          printf '%s' "$INDEX_RESPONSE" | jq -e '.review_id == 987654 and .chunks > 0'
+          DELETE_RESPONSE="$($COMPOSE exec -T backend sh -c 'curl --fail --silent --show-error -X DELETE http://rag:8000/index/987654 -H "X-Service-Token: $RAG_SERVICE_TOKEN"')"
+          printf '%s' "$DELETE_RESPONSE" | jq -e '.review_id == 987654'
+          BAD_TOKEN_STATUS="$(printf '%s' '{"review_id":987655,"movie_code":"CI000002","title":"Denied","content":"Must not be indexed."}' | $COMPOSE exec -T backend sh -c 'curl --silent --show-error -o /dev/null -w "%{http_code}" -X POST http://rag:8000/index -H "X-Service-Token: invalid-ci-token" -H "Content-Type: application/json" -d @-')"
+          test "$BAD_TOKEN_STATUS" = "401"
+          curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
+          curl --fail --silent --show-error http://127.0.0.1:18080/api/auth/exists/id/ci-smoke-health -o /dev/null
+          LOGIN_ID="ci${GITHUB_RUN_ID}"
+          curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/signup \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\",\"nickname\":\"CITest\",\"email\":\"$LOGIN_ID@example.test\"}" \
+            -o /tmp/signup.json
+          curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -o /tmp/login.json
+          JWT_TOKEN="$(jq -er '.accessToken' /tmp/login.json)"
+          test "${#JWT_TOKEN}" -gt 30
+          curl --fail --silent --show-error http://127.0.0.1:18080/api/rag/capabilities \
+            -H "Authorization: Bearer $JWT_TOKEN" -o /tmp/rag-capabilities.json
+          jq -e '.canReindex == false' /tmp/rag-capabilities.json
+
+      - name: Verify Nginx WebSocket upgrade
+        run: |
+          set +e
+          HEADERS="$(curl --http1.1 --max-time 2 --silent --show-error --dump-header - --output /dev/null \
+            -H 'Connection: Upgrade' \
+            -H 'Upgrade: websocket' \
+            -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+            -H 'Origin: http://127.0.0.1:18080' \
+            http://127.0.0.1:18080/ws/chat 2>&1)"
+          STATUS=$?
+          set -e
+          printf '%s\n' "$HEADERS"
+          printf '%s' "$HEADERS" | grep -Eqi '^HTTP/1[.][01] 101([[:space:]]|$)'
+          # curl exits on the expected open upgraded socket after max-time.
+          test "$STATUS" -eq 0 -o "$STATUS" -eq 28
+
+      - name: Verify named-volume persistence and database survival after recreation
+        run: |
+          COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
+          $COMPOSE exec -T backend sh -c 'printf poster-persisted > /app/momo-data/posters/.ci-persistence-smoke && printf chat-persisted > /app/momo-data/chat-images/.ci-persistence-smoke'
+          $COMPOSE up -d --force-recreate --wait --wait-timeout 300 backend
+          $COMPOSE exec -T backend sh -c 'test "$(cat /app/momo-data/posters/.ci-persistence-smoke)" = poster-persisted && test "$(cat /app/momo-data/chat-images/.ci-persistence-smoke)" = chat-persisted'
+          LOGIN_ID="ci${GITHUB_RUN_ID}"
+          curl --fail --silent --show-error --retry 8 --retry-delay 2 \
+            -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -o /tmp/login-after-recreate.json
+          jq -e '.accessToken | strings | length > 30' /tmp/login-after-recreate.json
+          $COMPOSE up -d --force-recreate --wait --wait-timeout 180 mysql
+          curl --fail --silent --show-error --retry 8 --retry-delay 2 \
+            -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -o /tmp/login-after-mysql-recreate.json
+          jq -e '.accessToken | strings | length > 30' /tmp/login-after-mysql-recreate.json
+
+      - name: Clean up integration stack
+        if: always()
+        run: docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml down -v --remove-orphans
+
+      - name: Verify t3.micro profile with bounded RAG enabled
+        run: |
+          sed -i 's/^RAG_ENABLED=.*/RAG_ENABLED=true/' .env
+          sed -i 's/^RAG_ENGINE=.*/RAG_ENGINE=stub/' .env
+          COMPOSE_MICRO="docker compose -p momo-micro --profile rag --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml"
+          if ! $COMPOSE_MICRO up -d --build --wait --wait-timeout 360 mysql rag; then
+            echo "Micro MySQL/RAG container state:"
+            for SERVICE in mysql rag; do
+              CID="$($COMPOSE_MICRO ps -aq "$SERVICE" | head -n1)"
+              if [[ -n "$CID" ]]; then
+                docker inspect -f 'service='$SERVICE' status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' "$CID"
+              fi
+            done
+            echo "Micro MySQL/RAG logs:"
+            $COMPOSE_MICRO logs --no-color --tail=300 mysql rag || true
+            exit 1
+          fi
+          $COMPOSE_MICRO exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot "$MYSQL_DATABASE"' < server/scripts/mysql-baseline-fixture.sql
+          $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
+          if ! $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 300 backend; then
+            BACKEND_CID="$($COMPOSE_MICRO ps -aq backend | head -n1)"
+            if [[ -n "$BACKEND_CID" ]]; then
+              echo "Micro backend container state:"
+              docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' "$BACKEND_CID"
+              docker inspect -f '{{range .State.Health.Log}}exit={{.ExitCode}} output={{.Output}}{{"\n"}}{{end}}' "$BACKEND_CID"
+            fi
+            echo "Micro backend/RAG/MySQL logs:"
+            $COMPOSE_MICRO logs --no-color --tail=250 backend rag mysql || true
+            exit 1
+          fi
+          $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
+          MYSQL_TUNING="$($COMPOSE_MICRO exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot -Nse "SELECT @@performance_schema, @@innodb_buffer_pool_size, @@max_connections"')"
+          test "$MYSQL_TUNING" = "$(printf '0\t50331648\t12')"
+          $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 120 frontend
+          MYSQL_CID="$($COMPOSE_MICRO ps -q mysql)"
+          BACKEND_CID="$($COMPOSE_MICRO ps -q backend)"
+          FRONTEND_CID="$($COMPOSE_MICRO ps -q frontend)"
+          RAG_CID="$($COMPOSE_MICRO ps -q rag)"
+          test -n "$MYSQL_CID" && test -n "$BACKEND_CID" && test -n "$FRONTEND_CID" && test -n "$RAG_CID"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$MYSQL_CID")" = "234881024"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$BACKEND_CID")" = "436207616"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$FRONTEND_CID")" = "50331648"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$RAG_CID")" = "201326592"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$MYSQL_CID")" = "369098752"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$BACKEND_CID")" = "570425344"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$RAG_CID")" = "335544320"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$FRONTEND_CID")" = "67108864"
+          test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$MYSQL_CID")" = "400000000"
+          test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$BACKEND_CID")" = "750000000"
+          test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$FRONTEND_CID")" = "150000000"
+          test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$RAG_CID")" = "350000000"
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-Xmx128m'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxMetaspaceSize=120m'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:ReservedCodeCacheSize=16m'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxDirectMemorySize=16m'
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$BACKEND_CID")" = "true"
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$RAG_CID")" = "true"
+          test "$(docker inspect -f '{{.Config.User}}' "$BACKEND_CID")" = "10001:10001"
+          test "$(docker inspect -f '{{.Config.User}}' "$RAG_CID")" = "10001:10001"
+          test "$(docker exec "$FRONTEND_CID" id -u)" = "101"
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$FRONTEND_CID")" = "true"
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$RAG_CID")" = "healthy"
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'RAG_ENABLED=true'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_CATALOG_SYNC_ENABLED=false'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_CATALOG_ENRICHMENT_ENABLED=false'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_BOXOFFICE_SCHEDULER_ENABLED=false'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'SERVER_TOMCAT_THREADS_MAX=24'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=3'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$RAG_CID" | grep -Fx 'RAG_MAX_WORKER_THREADS=2'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$RAG_CID" | grep -Fx 'MALLOC_ARENA_MAX=2'
+          # Load the same SDKs used by Atlas while the API process is already resident.
+          $COMPOSE_MICRO exec -T rag python -c 'import openai, pymongo; print("Atlas SDK imports OK")'
+          # Exercise the real internal RAG HTTP path: index, query, and delete.
+          INDEX_RESPONSE="$(printf '%s' '{"review_id":987650,"movie_code":"MICRO01","title":"Micro profile RAG smoke","content":"The t3 micro profile runs a memory bounded RAG service with constrained worker threads."}' | $COMPOSE_MICRO exec -T backend sh -c 'curl --fail --silent --show-error -X POST http://rag:8000/index -H "X-Service-Token: $RAG_SERVICE_TOKEN" -H "Content-Type: application/json" -d @-')"
+          printf '%s' "$INDEX_RESPONSE" | jq -e '.review_id == 987650 and .chunks > 0'
+          QUERY_RESPONSE="$(printf '%s' '{"question":"memory bounded RAG service","review_ids":[987650],"top_k":3}' | $COMPOSE_MICRO exec -T backend sh -c 'curl --fail --silent --show-error -X POST http://rag:8000/query -H "X-Service-Token: $RAG_SERVICE_TOKEN" -H "Content-Type: application/json" -d @-')"
+          printf '%s' "$QUERY_RESPONSE" | jq -e '.abstained == false and (.sources | length) > 0'
+          # More callers than the two configured RAG worker threads: queueing must remain healthy.
+          $COMPOSE_MICRO exec -T rag python - <<'PY'
+          import concurrent.futures
+          import json
+          import os
+          import urllib.request
+
+          token = os.environ["SERVICE_TOKEN"]
+          payload = json.dumps({
+              "question": "memory bounded RAG service",
+              "review_ids": [987650],
+              "top_k": 3,
+          }).encode()
+
+          def query(_):
+              request = urllib.request.Request(
+                  "http://127.0.0.1:8000/query",
+                  data=payload,
+                  headers={"X-Service-Token": token, "Content-Type": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  result = json.load(response)
+              assert result["abstained"] is False and result["sources"]
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(query, range(8)))
+          print("Eight concurrent RAG queries passed with a two-thread server limit")
+          PY
+          DELETE_RESPONSE="$($COMPOSE_MICRO exec -T backend sh -c 'curl --fail --silent --show-error -X DELETE http://rag:8000/index/987650 -H "X-Service-Token: $RAG_SERVICE_TOKEN"')"
+          printf '%s' "$DELETE_RESPONSE" | jq -e '.review_id == 987650'
+          curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
+          LOGIN_ID="micro${GITHUB_RUN_ID}"
+          SIGNUP_PAYLOAD="$(jq -nc --arg loginId "$LOGIN_ID" --arg password "CITestPass1!" --arg nickname "MicroTest" --arg email "$LOGIN_ID@example.test" '{loginId:$loginId,password:$password,nickname:$nickname,email:$email}')"
+          LOGIN_PAYLOAD="$(jq -nc --arg loginId "$LOGIN_ID" --arg password "CITestPass1!" '{loginId:$loginId,password:$password}')"
+          if ! curl --fail --silent --show-error --max-time 30 -X POST http://127.0.0.1:18080/api/auth/signup \
+            -H 'Content-Type: application/json' \
+            -d "$SIGNUP_PAYLOAD" \
+            -o /tmp/micro-signup.json; then
+            echo "Micro signup response:"
+            cat /tmp/micro-signup.json || true
+            echo "Micro service memory and OOM state:"
+            docker stats --no-stream "$MYSQL_CID" "$BACKEND_CID" "$RAG_CID" "$FRONTEND_CID" || true
+            docker inspect -f '{{.Name}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' "$MYSQL_CID" "$BACKEND_CID" "$RAG_CID" "$FRONTEND_CID" || true
+            echo "Micro backend, MySQL, and RAG logs:"
+            $COMPOSE_MICRO logs --no-color --tail=250 backend mysql rag || true
+            exit 1
+          fi
+          if ! curl --fail --silent --show-error --max-time 30 -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "$LOGIN_PAYLOAD" \
+            -o /tmp/micro-login.json; then
+            echo "Micro login response:"
+            cat /tmp/micro-login.json || true
+            $COMPOSE_MICRO logs --no-color --tail=250 backend mysql rag || true
+            exit 1
+          fi
+          jq -e '.accessToken | strings | length > 30' /tmp/micro-login.json
+          $COMPOSE_MICRO up -d --force-recreate --wait --wait-timeout 360 backend
+          curl --fail --silent --show-error --max-time 30 --retry 8 --retry-delay 2 \
+            -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "$LOGIN_PAYLOAD" \
+            -o /tmp/micro-login-after-recreate.json
+          jq -e '.accessToken | strings | length > 30' /tmp/micro-login-after-recreate.json
+          # Record post-workload resident memory, cgroup peak, resource caps, and OOM state.
+          for SERVICE in mysql backend frontend rag; do
+            CID="$($COMPOSE_MICRO ps -q "$SERVICE")"
+            test -n "$CID"
+            test "$(docker inspect -f '{{.State.OOMKilled}}' "$CID")" = "false"
+            docker inspect -f '{{.Name}} memory_limit={{.HostConfig.Memory}} memory_swap_limit={{.HostConfig.MemorySwap}} nano_cpus={{.HostConfig.NanoCpus}} oom={{.State.OOMKilled}}' "$CID"
+            docker exec "$CID" sh -c 'for FILE in memory.current memory.peak; do if [ -r "/sys/fs/cgroup/$FILE" ]; then printf "%s=" "$FILE"; cat "/sys/fs/cgroup/$FILE"; fi; done'
+          done
+          # Backend is force-recreated during the smoke test; refresh its container ID before docker stats.
+          MYSQL_CID="$($COMPOSE_MICRO ps -q mysql)"
+          BACKEND_CID="$($COMPOSE_MICRO ps -q backend)"
+          FRONTEND_CID="$($COMPOSE_MICRO ps -q frontend)"
+          RAG_CID="$($COMPOSE_MICRO ps -q rag)"
+          docker stats --no-stream "$MYSQL_CID" "$BACKEND_CID" "$FRONTEND_CID" "$RAG_CID"
+      - name: Clean up micro profile
+        if: always()
+        run: docker compose -p momo-micro --profile rag --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml down -v --remove-orphans
+
+      - name: Build production Docker images independently
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./momo-backend
+          push: false
+
+      - name: Build frontend production image independently
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./momo-frontend
+          push: false
+          build-args: |
+            REACT_APP_API_BASE_URL=
+
+      - name: Build RAG production image independently
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./MOMO-RAG
+          push: false

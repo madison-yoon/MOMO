@@ -1,0 +1,83 @@
+# Generated from this template by server/scripts/render-https-config.sh.
+# Replace __MOMO_DOMAIN__ with the DNS name registered for this server.
+
+server {
+    listen 8080;
+    server_name __MOMO_DOMAIN__;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type text/plain;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 8443 ssl;
+    server_name __MOMO_DOMAIN__;
+
+    ssl_certificate /etc/letsencrypt/live/__MOMO_DOMAIN__/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/__MOMO_DOMAIN__/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+    server_tokens off;
+    client_max_body_size 10m;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://backend:8111;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+
+    location /ws/ {
+        proxy_pass http://backend:8111;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    location /posters/ {
+        proxy_pass http://backend:8111;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        expires 1d;
+        add_header Cache-Control "public";
+    }
+
+    location /swagger-ui/ {
+        proxy_pass http://backend:8111;
+        proxy_set_header Host $host;
+    }
+    location /v3/api-docs/ {
+        proxy_pass http://backend:8111;
+        proxy_set_header Host $host;
+    }
+
+    location ~ /\. {
+        deny all;
+    }
+}

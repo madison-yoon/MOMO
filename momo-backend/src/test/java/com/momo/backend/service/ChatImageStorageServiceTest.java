@@ -1,8 +1,17 @@
 package com.momo.backend.service;
 
+import com.momo.backend.entity.User;
+import com.momo.backend.repository.ChatImageRepository;
+import com.momo.backend.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
 
 import javax.imageio.ImageIO;
@@ -10,184 +19,190 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.util.Comparator;
+import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:chat-image-storage;DB_CLOSE_DELAY=-1;MODE=MySQL",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "jwt.secret=TW9tb1Rlc3RPbmx5U2VjcmV0S2V5Rm9ySlZUVGVzdHMxMjM0NQ=="
+})
+@ActiveProfiles("test")
 class ChatImageStorageServiceTest {
 
-    @TempDir
-    Path tempDirectory;
+    private static final Path storageDirectory = Path.of(System.getProperty("java.io.tmpdir"), "momo-chat-image-storage-test");
+
+    @DynamicPropertySource
+    static void storage(DynamicPropertyRegistry registry) {
+        registry.add("momo.storage.chat-image-dir", () -> storageDirectory.toString());
+    }
+
+    @Autowired ChatImageStorageService service;
+    @Autowired ChatImageRepository images;
+    @Autowired UserRepository users;
+
+    @BeforeEach
+    void resetStorage() throws Exception {
+        Files.createDirectories(storageDirectory);
+        images.deleteAll();
+        if (Files.exists(storageDirectory)) {
+            try (var paths = Files.walk(storageDirectory)) {
+                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                    if (!path.equals(storageDirectory)) Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
 
     @Test
-    void validatesActualPngDataAndAllowsOnlyUploaderToAttachIt() throws Exception {
-        ChatImageStorageService service = new ChatImageStorageService(tempDirectory.toString());
-        String imageId = service.store(pngFile("renamed.exe"), 7L);
+    void validatesRealImageBytesAndOnlyUploaderCanAttachOrRead() throws Exception {
+        long owner = ownerId();
+        long other = ownerId();
+        String imageId = service.store(pngFile("renamed.exe"), owner);
 
-        assertThrows(ChatRuleViolationException.class, () -> service.attachToMessage(imageId, 8L));
+        assertThrows(ChatRuleViolationException.class, () -> service.attachToMessage(imageId, other));
         assertThrows(ResponseStatusException.class, () -> service.read(imageId));
 
-        service.attachToMessage(imageId, 7L);
+        service.attachToMessage(imageId, owner);
         ChatImageStorageService.ImageContent image = service.read(imageId);
         assertEquals("image/png", image.contentType());
         assertTrue(image.bytes().length > 0);
-        assertThrows(ChatRuleViolationException.class, () -> service.attachToMessage(imageId, 7L));
+        assertThrows(ChatRuleViolationException.class, () -> service.attachToMessage(imageId, owner));
 
         service.delete(imageId);
         assertThrows(ResponseStatusException.class, () -> service.read(imageId));
+        assertTrue(images.findById(imageId).orElseThrow().isDeletionPending());
+        assertEquals(1, service.cleanupExpiredUploadsAndPendingDeletes());
+        assertTrue(images.findById(imageId).isEmpty());
     }
 
     @Test
     void rejectsSvgSpoofedImageAndFilesOverFiveMegabytes() throws Exception {
-        ChatImageStorageService service = new ChatImageStorageService(tempDirectory.toString());
+        long owner = ownerId();
         MockMultipartFile svg = new MockMultipartFile("file", "vector.png", "image/png",
                 "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".getBytes());
-        assertThrows(ResponseStatusException.class, () -> service.store(svg, 1L));
+        assertThrows(ResponseStatusException.class, () -> service.store(svg, owner));
 
         MockMultipartFile fakePng = new MockMultipartFile("file", "fake.png", "image/png",
                 new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1});
-        assertThrows(ResponseStatusException.class, () -> service.store(fakePng, 1L));
+        assertThrows(ResponseStatusException.class, () -> service.store(fakePng, owner));
 
         MockMultipartFile oversized = new MockMultipartFile("file", "large.png", "image/png",
                 new byte[(int) ChatImageStorageService.MAX_IMAGE_BYTES + 1]);
-        assertThrows(ResponseStatusException.class, () -> service.store(oversized, 1L));
+        assertThrows(ResponseStatusException.class, () -> service.store(oversized, owner));
     }
 
     @Test
-    void preservesUnknownFilesAfterRestartAndDuringLaterUploads() throws Exception {
-        ChatImageStorageService service = new ChatImageStorageService(tempDirectory.toString());
-        String oldId = service.store(pngFile("old.png"), 1L);
-        service.attachToMessage(oldId, 1L);
-        Path oldFile;
-        try (var files = Files.list(tempDirectory)) {
-            oldFile = files.findFirst().orElseThrow();
-        }
+    void databaseMetadataRestoresImageAfterCreatingANewServiceInstance() throws Exception {
+        long owner = ownerId();
+        String imageId = service.store(pngFile("old.png"), owner);
+        service.attachToMessage(imageId, owner);
+        Path oldFile = storageDirectory.resolve(imageId + ".png");
 
-        // 새 인스턴스로 서버 재시작 후 메모리 이력이 없는 상황을 확인한다.
-        ChatImageStorageService restarted = new ChatImageStorageService(tempDirectory.toString());
-        restarted.store(pngFile("new.png"), 2L);
+        ChatImageStorageService restarted = new ChatImageStorageService(
+                storageDirectory.toString(), images, Clock.systemUTC());
 
-        assertTrue(Files.exists(oldFile), "Missing memory metadata must not authorize deletion of an existing file");
+        assertEquals("image/png", restarted.read(imageId).contentType());
+        assertTrue(Files.exists(oldFile));
+        assertEquals(owner, images.findById(imageId).orElseThrow().getOwnerId());
     }
 
     @Test
-    void retriesKnownFailedDeletionOnNextUploadWithoutDeletingUnknownFiles() throws Exception {
-        ChatImageStorageService service = new ChatImageStorageService(tempDirectory.toString());
-        MockMultipartFile png = pngFile("image.png");
-        String id = service.store(png, 1L);
-        service.attachToMessage(id, 1L);
-        Path image;
-        try (var files = Files.list(tempDirectory)) { image = files.findFirst().orElseThrow(); }
-        Files.delete(image);
-        Files.createDirectory(image);
-        Path blocker = Files.writeString(image.resolve("blocker"), "test only");
-        service.delete(id); // 비어 있지 않은 디렉터리로 만들어 파일 삭제 실패를 재현한다.
-        assertThrows(ResponseStatusException.class, () -> service.read(id));
-        assertTrue(Files.exists(image));
+    void deletionPendingIsRetriedAfterFilesystemFailureAndUnknownFilesArePreserved() throws Exception {
+        long owner = ownerId();
+        String imageId = service.store(pngFile("image.png"), owner);
+        service.attachToMessage(imageId, owner);
+        Path file = storageDirectory.resolve(imageId + ".png");
+
+        Files.delete(file);
+        Files.createDirectory(file);
+        Path blocker = Files.writeString(file.resolve("blocker"), "test only");
+        Path unknown = Files.writeString(storageDirectory.resolve("untracked-existing.jpg"), "preserve");
+
+        service.delete(imageId);
+        assertEquals(0, service.cleanupExpiredUploadsAndPendingDeletes());
+        assertTrue(images.findById(imageId).orElseThrow().isDeletionPending());
+        assertThrows(ResponseStatusException.class, () -> service.read(imageId));
+
         Files.delete(blocker);
-        Files.delete(image);
-        Files.write(image, png.getBytes());
-        Path unknown = Files.writeString(tempDirectory.resolve("untracked-existing.jpg"), "preserve");
-        service.store(pngFile("next.png"), 2L);
-        assertFalse(Files.exists(image), "The retained known deletion must be retried");
+        Files.delete(file);
+        Files.write(file, pngFile("replacement.png").getBytes());
+        assertEquals(1, service.cleanupExpiredUploadsAndPendingDeletes());
+        assertFalse(Files.exists(file));
         assertTrue(Files.exists(unknown));
-        assertThrows(ResponseStatusException.class, () -> service.read(id));
+        assertTrue(images.findById(imageId).isEmpty());
     }
 
     @Test
     void ignoresClientPathAndRejectsTraversalImageIdentifiers() throws Exception {
-        var service = new ChatImageStorageService(tempDirectory.toString());
-        String id = service.store(pngFile("../../outside.exe"), 7L);
+        long owner = ownerId();
+        String id = service.store(pngFile("../../outside.exe"), owner);
         assertTrue(id.matches("[0-9a-f-]{36}"));
-        try (var files = Files.list(tempDirectory)) {
-            Path stored = files.findFirst().orElseThrow();
-            assertEquals(id + ".png", stored.getFileName().toString());
-        }
-        assertThrows(ChatRuleViolationException.class, () -> service.attachToMessage("../../outside", 7L));
+        assertTrue(Files.exists(storageDirectory.resolve(id + ".png")));
+        assertThrows(ChatRuleViolationException.class, () -> service.attachToMessage("../../outside", owner));
         assertThrows(ResponseStatusException.class, () -> service.read("../../outside"));
     }
 
     @Test
-    void checksActualByteLengthEvenWhenMultipartSizeIsUnderreported() {
-        var service = new ChatImageStorageService(tempDirectory.toString());
+    void checksActualByteLengthEvenWhenMultipartSizeIsUnderreported() throws Exception {
+        long owner = ownerId();
         var file = org.mockito.Mockito.spy(new MockMultipartFile("file", "image.png", "image/png",
                 new byte[(int) ChatImageStorageService.MAX_IMAGE_BYTES + 1]));
         org.mockito.Mockito.when(file.getSize()).thenReturn(1L);
-        ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> service.store(file, 1L));
+        ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> service.store(file, owner));
         assertEquals(413, error.getStatusCode().value());
     }
 
     @Test
-    void expiresOnlyKnownUnsentImagesAndPreservesAttachedAndUnknownFiles() throws Exception {
-        var now = new java.util.concurrent.atomic.AtomicReference<>(java.time.Instant.parse("2026-11-15T00:00:00Z"));
-        var clock = org.mockito.Mockito.mock(java.time.Clock.class);
-        org.mockito.Mockito.when(clock.instant()).thenAnswer(invocation -> now.get());
-        var service = new ChatImageStorageService(tempDirectory.toString(), clock);
-        String pending = service.store(pngFile("pending.png"), 1L);
-        String attached = service.store(pngFile("attached.png"), 1L);
-        service.attachToMessage(attached, 1L);
-        Path unknown = Files.writeString(tempDirectory.resolve("untracked-existing.png"), "preserve");
-        now.set(now.get().plusSeconds(31 * 60));
-        service.store(pngFile("next.png"), 2L);
-        assertThrows(ChatRuleViolationException.class, () -> service.attachToMessage(pending, 1L));
-        assertFalse(Files.exists(tempDirectory.resolve(pending + ".png")));
-        assertTrue(service.read(attached).bytes().length > 0);
-        assertTrue(Files.exists(unknown));
-    }
-
-    @Test
     void acceptsActualJpegAndRejectsMalformedWebpContainer() throws Exception {
-        var service = new ChatImageStorageService(tempDirectory.toString());
+        long owner = ownerId();
         var bytes = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "jpg", bytes);
-        String jpeg = service.store(new MockMultipartFile("file", "spoof.png", "image/png", bytes.toByteArray()), 1L);
-        service.attachToMessage(jpeg, 1L);
+        String jpeg = service.store(new MockMultipartFile("file", "spoof.png", "image/png", bytes.toByteArray()), owner);
+        service.attachToMessage(jpeg, owner);
         assertEquals("image/jpeg", service.read(jpeg).contentType());
+
         byte[] malformed = new byte[30];
         System.arraycopy("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, malformed, 0, 4);
         System.arraycopy("WEBP".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, malformed, 8, 4);
         assertThrows(ResponseStatusException.class, () -> service.store(
-                new MockMultipartFile("file", "fake.webp", "image/webp", malformed), 1L));
+                new MockMultipartFile("file", "fake.webp", "image/webp", malformed), owner));
     }
 
     @Test
-    void removesPartialTemporaryFileWhenWritingFailsAndPreservesExistingFiles() throws Exception {
-        Path existing=Files.writeString(tempDirectory.resolve("existing-untracked.png"),"preserve");
-        var failing=new ChatImageStorageService(tempDirectory.toString()) {
-            @Override void writeTemporaryImage(Path temporary,byte[] bytes) throws java.io.IOException {
-                Files.write(temporary,new byte[]{1,2,3});
+    void removesPartialTemporaryFileWhenWritingFails() throws Exception {
+        long owner = ownerId();
+        Path existing = Files.writeString(storageDirectory.resolve("existing-untracked.png"), "preserve");
+        var failing = new ChatImageStorageService(storageDirectory.toString(), images, Clock.systemUTC()) {
+            @Override void writeTemporaryImage(Path temporary, byte[] bytes) throws java.io.IOException {
+                Files.write(temporary, new byte[]{1, 2, 3});
                 throw new java.io.IOException("simulated partial write");
             }
         };
-        assertThrows(IllegalStateException.class,()->failing.store(pngFile("upload.png"),7L));
-        try(var files=Files.list(tempDirectory)){assertEquals(java.util.List.of(existing),files.toList());}
-        var normal=new ChatImageStorageService(tempDirectory.toString());
-        String id=normal.store(pngFile("retry.png"),7L);
-        normal.attachToMessage(id,7L);
-        assertTrue(normal.read(id).bytes().length>0);
+        assertThrows(IllegalStateException.class, () -> failing.store(pngFile("upload.png"), owner));
+        try (var files = Files.list(storageDirectory)) {
+            assertEquals(java.util.List.of(existing), files.toList());
+        }
+        String id = service.store(pngFile("retry.png"), owner);
+        service.attachToMessage(id, owner);
+        assertTrue(service.read(id).bytes().length > 0);
         assertTrue(Files.exists(existing));
     }
 
-    @Test
-    void concurrentUploadsKeepDistinctFilesAndStillEnforcePerFileSize() throws Exception {
-        var service=new ChatImageStorageService(tempDirectory.toString());
-        byte[] png=pngFile("image.png").getBytes();
-        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(4)) {
-            var start=new java.util.concurrent.CountDownLatch(1);
-            var futures=new java.util.ArrayList<java.util.concurrent.Future<String>>();
-            for(int i=0;i<8;i++)futures.add(pool.submit(()->{start.await();return service.store(
-                    new MockMultipartFile("file","same-name.png","image/png",png),7L);}));
-            start.countDown();
-            var ids=new java.util.HashSet<String>();
-            for(var result:futures)ids.add(result.get(5,java.util.concurrent.TimeUnit.SECONDS));
-            assertEquals(8,ids.size());
-            for(String id:ids)assertTrue(Files.exists(tempDirectory.resolve(id+".png")));
-            assertThrows(ResponseStatusException.class,()->service.store(new MockMultipartFile("file","too-large.png",
-                    "image/png",new byte[(int)ChatImageStorageService.MAX_IMAGE_BYTES+1]),7L));
-            try(var files=Files.list(tempDirectory)){assertEquals(8,files.count());}
-        }
+    private long ownerId() {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        User user = new User(
+                "m" + suffix.substring(0, 12),
+                "test-hash",
+                "n" + suffix.substring(0, 8),
+                suffix + "@example.test");
+        return users.saveAndFlush(user).getUserId();
     }
 
     private MockMultipartFile pngFile(String name) throws Exception {

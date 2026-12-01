@@ -70,6 +70,9 @@ public class SecurityConfig {
                                 .logout(logout -> logout.disable())
                                 .authorizeHttpRequests(auth -> auth
 
+                                                // 내부 Docker healthcheck 전용. 백엔드 포트는 호스트에 공개하지 않는다.
+                                                .requestMatchers("/actuator/health/**").permitAll()
+
                                                 // Swagger 접근 허용
                                                 .requestMatchers(
                                                                 "/swagger-ui/**",

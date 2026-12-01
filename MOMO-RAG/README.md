@@ -12,7 +12,7 @@ Python 3.14와 프로젝트 `.venv`를 사용합니다. 다른 Python 환경의 
 python -m venv .\MOMO-RAG\.venv
 .\MOMO-RAG\.venv\Scripts\python.exe -m pip install -r .\MOMO-RAG\requirements.txt
 Set-Location MOMO-RAG
-# .env.example을 참고해 추적하지 않는 .env에 SERVICE_TOKEN을 직접 설정합니다.
+# 저장소 루트의 .env.example을 루트 .env로 통합한 뒤, 이 서비스는 ../.env에서 SERVICE_TOKEN을 읽습니다.
 .\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
@@ -36,7 +36,7 @@ Set-Location MOMO-RAG
 
 ## 6차시 엔진 전환
 
-Stub은 외부 연결 없이 기존 테스트에 사용합니다. Atlas는 `.env.example`의 설정을 사용자가 직접 준비하고 벡터 인덱스 생성·질문 제한·전체 재색인을 마친 뒤 사용합니다. 상세 순서는 [6차시 전환·검증 절차](../docs/RAG.md#6차시-atlasopenai-전환과-사용자-검증)를 따릅니다. 실제 비밀값은 저장소·로그에 기록하지 않습니다.
+Stub은 외부 연결 없이 기존 테스트에 사용합니다. Atlas는 저장소 루트 `.env.example`의 설정을 사용자가 직접 준비하고 벡터 인덱스 생성·질문 제한·전체 재색인을 마친 뒤 사용합니다. 상세 순서는 [6차시 전환·검증 절차](../docs/RAG.md#6차시-atlasopenai-전환과-사용자-검증)를 따릅니다. 실제 비밀값은 저장소·로그에 기록하지 않습니다.
 
 
 ## 시연 데이터

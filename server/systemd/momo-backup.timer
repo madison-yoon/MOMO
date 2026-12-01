@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily MOMO production backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=momo-backup.service
+
+[Install]
+WantedBy=timers.target

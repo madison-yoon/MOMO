@@ -1,0 +1,6 @@
+services:
+  backend:
+    environment:
+      # The legacy fixture is expanded by Hibernate update once, then the same
+      # MySQL schema must pass the exact production validate policy on restart.
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate

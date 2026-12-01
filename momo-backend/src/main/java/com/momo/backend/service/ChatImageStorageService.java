@@ -1,6 +1,12 @@
 package com.momo.backend.service;
 
 import lombok.extern.slf4j.Slf4j;
+import com.momo.backend.entity.ChatImage;
+import com.momo.backend.repository.ChatImageRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,10 +30,10 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.time.Instant;
 import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 // 채팅 이미지 파일 검증·저장·정리
 @Service
@@ -38,32 +44,31 @@ public class ChatImageStorageService {
     static final long MAX_DIRECTORY_BYTES = 1024L * 1024 * 1024;
     private static final int MAX_UPLOADS_PER_MINUTE = 10;
     private static final long PENDING_UPLOAD_TTL_SECONDS = 30 * 60;
+    private static final long ORPHAN_FILE_TTL_SECONDS = 24 * 60 * 60;
     private static final int MAX_IMAGE_PIXELS = 20_000_000;
 
     private final Path imageDirectory;
     private final Clock clock;
-    private final Map<String, StoredImage> images = new ConcurrentHashMap<>();
-    private final Set<String> pendingDeletes = ConcurrentHashMap.newKeySet();
+    private final ChatImageRepository images;
     private final Map<Long, Deque<Instant>> uploadAttempts = new HashMap<>();
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public ChatImageStorageService(
-            @Value("${momo.storage.chat-image-dir:${user.home}/momo-data/chat-images}") String directory) {
-        this(directory, Clock.systemUTC());
+            @Value("${momo.storage.chat-image-dir:./momo-data/chat-images}") String directory,
+            ChatImageRepository images) {
+        this(directory, images, Clock.systemUTC());
     }
 
-    ChatImageStorageService(String directory, Clock clock) {
+    ChatImageStorageService(String directory, ChatImageRepository images, Clock clock) {
         this.imageDirectory = Path.of(directory).toAbsolutePath().normalize();
+        this.images = images;
         this.clock = clock;
     }
 
     // 파일 이름이나 MIME 값 대신 실제 데이터와 크기를 확인해 저장한다.
+    @Transactional
     public synchronized String store(MultipartFile file, Long ownerId) {
         enforceUploadRate(ownerId);
-        purgeExpiredUploads();
-        // 소유 정보를 아는 이미지의 삭제 실패만 재시도한다.
-        // 이전 실행에서 남은 불명확 파일은 메모리 기록이 없다는 이유로 삭제하지 않는다.
-        Set.copyOf(pendingDeletes).forEach(this::delete);
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "이미지 파일을 선택해 주세요.");
         }
@@ -78,6 +83,7 @@ public class ChatImageStorageService {
             }
             ImageFormat format = detectAndValidate(bytes);
             String imageId = UUID.randomUUID().toString();
+            String fileName = imageId + format.extension();
             Path destination = resolve(imageId, format.extension());
             checkStorageCapacity(bytes.length);
             Path temporary = Files.createTempFile(imageDirectory, "upload-", ".tmp");
@@ -91,7 +97,20 @@ public class ChatImageStorageService {
             } finally {
                 Files.deleteIfExists(temporary);
             }
-            images.put(imageId, new StoredImage(ownerId, destination, format.contentType(), clock.instant(), false));
+            // 파일은 named volume에, 소유자·MIME·첨부 상태는 MySQL에 함께 보존한다.
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status != STATUS_COMMITTED) {
+                            deleteFileQuietly(destination);
+                        }
+                    }
+                });
+            }
+            images.saveAndFlush(new ChatImage(
+                    imageId, ownerId, fileName, format.contentType(),
+                    LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)));
             return imageId;
         } catch (IOException exception) {
             throw new IllegalStateException("채팅 이미지 저장에 실패했습니다.", exception);
@@ -160,54 +179,110 @@ public class ChatImageStorageService {
     }
 
     // 업로드한 회원만 이미지를 메시지에 한 번 연결할 수 있다.
+    @Transactional
     public synchronized void attachToMessage(String imageId, Long ownerId) {
-        StoredImage image = images.get(imageId);
-        if (image != null && !image.attached()
-                && image.createdAt().isBefore(clock.instant().minusSeconds(PENDING_UPLOAD_TTL_SECONDS))) {
-            delete(imageId);
-            image = null;
-        }
-        if (image == null || pendingDeletes.contains(imageId)
-                || !image.ownerId().equals(ownerId) || image.attached()) {
+        ChatImage image = images.findById(imageId).orElse(null);
+        if (image == null || image.isDeletionPending()
+                || !image.getOwnerId().equals(ownerId) || image.isAttached()
+                || image.getCreatedAt().isBefore(LocalDateTime.ofInstant(
+                        clock.instant().minusSeconds(PENDING_UPLOAD_TTL_SECONDS), ZoneOffset.UTC))) {
             throw new ChatRuleViolationException("IMAGE_UNAVAILABLE", "이미지를 사용할 수 없거나 업로드한 회원이 아닙니다.");
         }
-        images.put(imageId, image.withAttached(true));
+        image.attach();
+        images.save(image);
     }
 
-    // 현재 채팅 이력에 연결된 이미지 파일을 반환한다.
+    // 현재 채팅 이력에 연결되고 삭제 예약되지 않은 파일만 반환한다.
+    @Transactional(readOnly = true)
     public ImageContent read(String imageId) {
-        StoredImage image = images.get(imageId);
-        if (image == null || pendingDeletes.contains(imageId) || !image.attached()) {
+        ChatImage image = images.findById(imageId).orElse(null);
+        if (image == null || image.isDeletionPending() || !image.isAttached()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅 이미지를 찾을 수 없습니다.");
         }
+        Path path = resolveStoredFile(image.getImageId(), image.getFileName());
         try {
-            return new ImageContent(Files.readAllBytes(image.path()), image.contentType());
+            return new ImageContent(Files.readAllBytes(path), image.getContentType());
         } catch (IOException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅 이미지를 찾을 수 없습니다.");
         }
     }
 
-    // 메시지가 삭제되거나 보관 한도를 넘으면 연결된 파일도 정리한다.
+    /**
+     * 삭제 요청은 먼저 DB에 deletion_pending을 커밋한다.
+     * 파일 삭제가 실패하거나 프로세스가 중단돼도 다음 정리 주기에서 재시도할 수 있다.
+     */
+    @Transactional
     public synchronized void delete(String imageId) {
-        StoredImage image = images.get(imageId);
-        if (image != null) {
-            if (deleteFileQuietly(image.path())) {
-                images.remove(imageId);
-                pendingDeletes.remove(imageId);
-            } else {
-                // 다음 삭제 재시도를 위해 경로를 보존하고, 그동안 읽기와 메시지 연결을 차단한다.
-                pendingDeletes.add(imageId);
-            }
-        }
+        ChatImage image = images.findById(imageId).orElse(null);
+        if (image == null || image.isDeletionPending()) return;
+        image.markDeletionPending();
+        images.save(image);
     }
 
-    private void purgeExpiredUploads() {
-        Instant cutoff = clock.instant().minusSeconds(PENDING_UPLOAD_TTL_SECONDS);
-        images.forEach((imageId, image) -> {
-            if (!image.attached() && image.createdAt().isBefore(cutoff)) {
-                delete(imageId);
+    /** 만료된 미첨부 업로드와 삭제 대기 파일을 복구 가능하게 정리한다. */
+    @Transactional
+    public synchronized int cleanupExpiredUploadsAndPendingDeletes() {
+        LocalDateTime cutoff = LocalDateTime.ofInstant(
+                clock.instant().minusSeconds(PENDING_UPLOAD_TTL_SECONDS), ZoneOffset.UTC);
+        for (ChatImage image : images.findByAttachedFalseAndCreatedAtBefore(cutoff)) {
+            if (!image.isDeletionPending()) {
+                image.markDeletionPending();
+                images.save(image);
             }
-        });
+        }
+
+        int removed = 0;
+        for (ChatImage image : images.findAllByDeletionPendingTrue()) {
+            Path path = resolveStoredFile(image.getImageId(), image.getFileName());
+            if (deleteFileQuietly(path)) {
+                // DB commit이 실패하면 deletion_pending 행이 남아 다음 실행에서 다시 확인한다.
+                images.delete(image);
+                removed++;
+            }
+        }
+        removed += cleanupOldOrphanFiles();
+        return removed;
+    }
+
+    /**
+     * 회원 탈퇴 cascade 또는 DB 커밋 직전 프로세스 종료로 남은 앱 UUID 파일만
+     * 24시간 유예 후 정리한다. 임의 파일과 임시/하위 디렉터리는 자동 삭제하지 않는다.
+     */
+    private int cleanupOldOrphanFiles() {
+        long cutoffMillis = clock.instant().minusSeconds(ORPHAN_FILE_TTL_SECONDS).toEpochMilli();
+        int removed = 0;
+        try (var files = Files.newDirectoryStream(imageDirectory)) {
+            for (Path file : files) {
+                if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
+                String name = file.getFileName().toString();
+                if (!name.matches("[0-9a-f-]{36}\\.(jpg|png|webp)")) continue;
+                String imageId = name.substring(0, name.lastIndexOf('.'));
+                if (images.existsById(imageId)
+                        || Files.getLastModifiedTime(file, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis() >= cutoffMillis) {
+                    continue;
+                }
+                if (deleteFileQuietly(file)) removed++;
+            }
+        } catch (IOException exception) {
+            log.warn("오래된 채팅 이미지 파일 목록을 확인하지 못했습니다.");
+        }
+        return removed;
+    }
+
+    /** 서버 재시작 후에도 DB 메타데이터로 기존 이미지를 복구한다. */
+    private Path resolveStoredFile(String imageId, String fileName) {
+        if (imageId == null || !imageId.matches("[0-9a-f-]{36}")
+                || fileName == null
+                || !(fileName.equals(imageId + ".jpg")
+                || fileName.equals(imageId + ".png")
+                || fileName.equals(imageId + ".webp"))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅 이미지를 찾을 수 없습니다.");
+        }
+        Path path = imageDirectory.resolve(fileName).normalize();
+        if (!path.startsWith(imageDirectory) || path.equals(imageDirectory)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅 이미지를 찾을 수 없습니다.");
+        }
+        return path;
     }
 
     private ImageFormat detectAndValidate(byte[] bytes) {
@@ -391,11 +466,6 @@ public class ChatImageStorageService {
     }
 
     private record ImageFormat(String contentType, String extension) { }
-    private record StoredImage(Long ownerId, Path path, String contentType, Instant createdAt, boolean attached) {
-        private StoredImage withAttached(boolean value) {
-            return new StoredImage(ownerId, path, contentType, createdAt, value);
-        }
-    }
 
     public record ImageContent(byte[] bytes, String contentType) { }
 }

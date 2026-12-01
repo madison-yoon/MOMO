@@ -1,0 +1,345 @@
+# MOMO AWS EC2 배포 가이드
+
+## 1. 목표 구성
+
+- AWS 리전: 서울(ap-northeast-2)
+- OS: Ubuntu Server 24.04 LTS, x86_64
+- EC2 선택: **t3.micro(2 vCPU / 1 GiB) 고정**, gp3 30 GiB. 다른 인스턴스 유형으로 변경하지 않는다.
+- t3.micro micro 프로파일은 Spring Boot·MySQL·Nginx와 선택적 FastAPI RAG를 함께 실행할 수 있도록 메모리·CPU·동시성 상한을 둔다.
+- 이 배포 목표에서는 standard 프로파일을 사용하지 않는다. t3.micro 자원 한도 안에서만 운영한다.
+- 외부 공개: Nginx 컨테이너만 호스트 TCP 80을 공개 (HTTPS 사용 시 443 추가)
+- 데이터: MySQL, 포스터, 채팅 이미지를 각각 Docker named volume에 보존
+- 도메인이 준비되기 전에는 공인 IPv4 + HTTP를 사용한다. 도메인 연결 전에는 HTTPS와 소셜 OAuth 운영 콜백을 완료할 수 없다.
+
+### Free Tier와 메모리 적합성
+
+AWS Free Tier는 계정 생성일과 플랜에 따라 달라진다. 2025-07-15 이전 생성 계정의 기존 12개월 EC2 혜택은 계정 생성 후 12개월까지만 유효하며, 2026-12-01 현재 해당 구간에 새로 진입할 수 있는 계정은 없다. 2025-07-15 이후 신규 고객은 Free Plan 또는 Paid Plan을 선택하며, Free Plan은 생성 후 6개월 또는 크레딧 소진 시점 중 먼저 도달한 때 종료된다. 이 프로젝트의 인스턴스 유형은 t3.micro로 고정한다. 무료 적용 여부는 AWS 계정의 실제 플랜·크레딧 잔액·Free Tier 사용 가능량과 EC2 생성 화면의 Free tier eligible 표시를 확인한다. Free Plan 종료 후 계속 사용할 경우 Paid Plan 전환이 필요할 수 있다.
+
+| 프로파일 | 인스턴스 메모리 | Compose | RAG | 용도 |
+|---|---:|---|---|---|
+| micro | 1 GiB급 | docker-compose.micro.yml 적용 | 선택 활성화(192 MiB 제한) | t3.micro 저동시성 운영 |
+
+micro 프로파일의 컨테이너 메모리 상한은 MySQL 224 MiB, Spring Boot 416 MiB, Nginx 48 MiB, RAG 192 MiB로 합계 880 MiB다. 이론상 상한 기준 호스트 OS와 Docker에 144 MiB가 남지만, 메모리 상한은 예약량이 아니며 실제 RAM 사용량과 Linux 캐시·Docker 데몬 사용량에 따라 여유는 달라진다. 1 GiB Swap은 비상 버퍼이며 RAM을 대체하지 않는다.
+
+저메모리 안정화를 위해 MySQL buffer pool 48 MiB·Performance Schema 비활성화·최대 연결 12개, Spring HikariCP 최대 연결 3개·Tomcat 최대 스레드 24개·백그라운드 executor 각 1개, RAG worker thread 2개로 제한한다. JVM heap은 128 MiB, metaspace는 120 MiB 상한이며 Serial GC와 단일 활성 프로세서를 사용한다. RAG는 192 MiB 메모리와 0.35 vCPU 상한을 사용하고 MySQL·백엔드도 CPU 상한을 적용한다. t3.micro에서는 전체 카탈로그 동기화·메타데이터 대량 보강·포스터 재시도/마이그레이션·박스오피스 주기 수집 스케줄러를 비활성화해 기동 직후 대량 외부 API 호출을 막는다. 기존 MySQL 데이터와 사용자 요청 기반 기능은 유지되지만 자동 카탈로그 갱신은 수행하지 않는다.
+
+실제 RAG는 OpenAI API와 MongoDB Atlas를 사용하는 `RAG_ENGINE=atlas` 구성을 권장한다. 모델 가중치를 EC2에 올리는 구조가 아니므로 외부 서비스 연결과 낮은 동시성으로 t3.micro의 메모리 사용을 줄인다. 이 자원 구성은 단일·저동시성 운영용이며 다수 동시 질의, 대량 재색인, 지속 부하를 보장하지 않는다. 실제 Atlas/OpenAI 자격증명과 네트워크 연결은 CI에서 검증하지 않는다.
+
+t3.micro는 1 GiB이므로 micro 모드에서만 실행한다. 1 GiB Swap은 OOM 위험을 낮추는 비상 버퍼이며 실제 RAM을 대체하지 않는다. Swap 사용률이 지속해서 높으면 서비스 지연·디스크 I/O가 증가한다. 이 경우 기능 및 동시성 설정을 재검토하고 사용자에게 먼저 보고하며, 인스턴스 유형은 변경하지 않는다. T3의 Unlimited 모드는 CPU 크레딧 초과 요금이 발생할 수 있으므로 EC2 생성 시 Credit specification을 확인한다. 계정과 비용 조건을 확인하지 않은 상태에서는 무료라고 단정하지 않는다.
+
+t3 계열을 선택할 경우 EC2 생성 화면의 Credit specification은 비용 상한을 우선해 Standard로 지정한다. T3는 기본적으로 Unlimited로 시작하며, 장시간 기준 CPU 사용률을 초과하면 잉여 CPU 크레딧 요금이 추가될 수 있다. Standard에서는 크레딧이 소진되면 CPU 성능이 제한되지만 예기치 않은 Unlimited 잉여 크레딧 비용은 방지할 수 있다.
+ 
+공인 IPv4는 별도 비용 항목이다. AWS VPC 가격표 기준 사용 중·유휴 퍼블릭 IPv4 모두 시간당 USD 0.005이며 30일 계속 사용하면 약 USD 3.60이다. 계정에 적용되는 EC2 Free Tier/크레딧의 공인 IPv4 포함량이 남아 있는지 Billing 화면에서 확인한다. Free Tier 사용량이 끝났다면 EC2 인스턴스 시간이 무료여도 공인 IPv4 비용은 발생할 수 있다. EBS는 provision한 용량 기준으로 과금되며, 구형 Free Tier는 EBS 30GB 범위가 있지만 신규 고객 플랜은 크레딧 적용 방식이다. 30GiB gp3를 만들기 전에 남은 Free Tier/크레딧과 월 예상 비용을 확인하고, 종료한 EC2에 연결이 끊긴 EBS 볼륨이나 스냅샷이 남아 있지 않은지도 점검한다.
+
+RDS, NAT Gateway, Load Balancer는 초기 구성에서 사용하지 않는다. MySQL은 internal 전용 Docker 네트워크에 두고 MySQL 포트(3306), Spring Boot(8111), RAG(8000)는 호스트 포트로 공개하지 않는다. Backend만 애플리케이션망과 DB망 양쪽에 연결한다.
+
+## 2. EC2 보안 그룹
+
+인바운드 규칙은 다음 두 개만 만든다.
+
+| 유형 | 포트 | 소스 |
+| --- | ---: | --- |
+| SSH | 22 | 내 현재 공인 IP(/32) |
+| HTTP | 80 | 0.0.0.0/0 |
+
+HTTPS를 도메인 연결 후 활성화할 때만 TCP 443을 추가한다. 3306, 8111, 8000은 추가하지 않는다.
+
+## 3. 서버 초기 준비
+
+Ubuntu 24.04에서 Docker 공식 apt repository를 사용해 설치한다.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"
+```
+
+그룹 권한 반영을 위해 SSH 세션을 종료하고 다시 접속한다. 이후 `docker info`와 `docker compose version`으로 확인한다.
+
+저장소를 서버의 /opt/momo 경로에 clone하고 해당 디렉터리에서 작업한다.
+
+```bash
+sudo mkdir -p /opt/momo
+sudo chown "$USER":"$USER" /opt/momo
+git clone https://github.com/madison-yoon/MOMO.git /opt/momo
+cd /opt/momo
+cp .env.example .env
+chmod 600 .env
+```
+
+운영 환경 파일은 저장소 루트의 .env에만 둔다. 실제 비밀번호와 토큰은 편집기로 서버에서 직접 입력하고 출력하거나 공유하지 않는다. 값은 공백이나 따옴표 없이 `KEY=value` 형식으로 입력한다. DB_PASSWORD, MYSQL_ROOT_PASSWORD, SERVICE_TOKEN은 `openssl rand -hex 32`로 생성할 수 있고, 신규 JWT_SECRET은 Base64 문자열을 요구하므로 `openssl rand -base64 48`로 생성한다. 이미 운영 토큰이 있다면 JWT_SECRET을 바꾸지 않는다.
+
+## 4. 운영 환경변수
+
+.env.example을 .env로 복사하고 아래 값을 실제 운영 환경에 맞게 설정한다.
+
+필수:
+- DB_USERNAME: MySQL 애플리케이션 계정 이름(root 금지; MySQL 초기화 시 생성되는 전용 계정 사용)
+- DB_PASSWORD: 강력하고 고유한 MySQL 애플리케이션 비밀번호
+- MYSQL_ROOT_PASSWORD: 별도의 강력한 MySQL root 비밀번호
+- MYSQL_DATABASE: 기본 momo_db
+- JWT_SECRET: 기존 로그인 토큰과 호환되어야 하는 경우 기존 키를 유지한다. 신규 운영이면 충분히 강한 랜덤 키를 생성한다.
+- SERVICE_TOKEN: RAG 서비스 간 공유 토큰
+- FIREBASE_CREDENTIALS_HOST_PATH: 서버의 Firebase 서비스 계정 JSON 파일 경로
+
+EC2 메모리 프로파일:
+- 인스턴스 프로파일: MOMO_EC2_PROFILE=micro
+- RAG를 사용하지 않을 때: RAG_ENABLED=false
+- 실제 Atlas/OpenAI RAG를 켤 때: RAG_ENABLED=true, RAG_ENGINE=atlas, RAG_MAX_WORKER_THREADS=2
+- RAG 활성 시 배포 스크립트가 Compose의 rag 프로파일을 켜고 FastAPI healthcheck가 통과해야 백엔드 배포를 진행한다.
+
+micro 프로파일은 활성 Swap이 최소 512 MiB 이상이어야 배포를 허용하며, RAG_ENABLED=true인 경우에는 1 GiB 이상을 필수로 검사한다. 기본 설정 스크립트는 기존 EBS 루트 볼륨에 1 GiB swapfile을 만든다. Docker 그룹 권한 적용을 위해 재접속한 뒤 다음을 실행한다.
+
+```bash
+cd /opt/momo
+sudo bash server/scripts/configure-swap.sh
+free -h
+swapon --show
+```
+
+HTTP/IP 초기 운영:
+- WEB_PORT=80
+- MOMO_PUBLIC_URL=http://<EC2_PUBLIC_IPV4>
+- MOMO_CORS_ALLOWED_ORIGINS=http://<EC2_PUBLIC_IPV4>
+- MOMO_HTTPS_ENABLED=false
+- NGINX_CONFIG_FILE=./nginx/default.conf
+- SPRING_JPA_HIBERNATE_DDL_AUTO=validate
+- SPRING_FLYWAY_ENABLED=true
+- SPRING_FLYWAY_BASELINE_ON_MIGRATE=true
+- SPRING_FLYWAY_BASELINE_VERSION=20261130
+- FIREBASE_CREDENTIALS_HOST_PATH=./momo-backend/config/firebase-service-account.json
+
+Firebase JSON 파일은 서버의 임시 경로로 전송한 뒤 컨테이너 실행 사용자(UID 10001)가 읽을 수 있도록 소유권과 권한을 지정한다.
+
+```bash
+sudo mkdir -p /opt/momo/momo-backend/config
+sudo install -o 10001 -g 10001 -m 0400 /tmp/firebase-service-account.json /opt/momo/momo-backend/config/firebase-service-account.json
+sudo rm -f /tmp/firebase-service-account.json
+```
+
+Git에 커밋하거나 채팅에 붙여넣지 않는다.
+
+실제 RAG를 켜려면 .env에서 다음 값을 설정한다.
+
+```dotenv
+MOMO_EC2_PROFILE=micro
+RAG_ENABLED=true
+RAG_ENGINE=atlas
+RAG_MAX_WORKER_THREADS=2
+RAG_QUERY_ENABLED=true
+RAG_REINDEX_ENABLED=false
+OPENAI_API_KEY=<OpenAI API 키>
+MONGODB_URI=<MongoDB Atlas 연결 문자열>
+DAILY_EMBEDDING_REQUESTS=100
+DAILY_LLM_REQUESTS=40
+```
+
+`SERVICE_TOKEN`은 기존처럼 백엔드와 FastAPI가 공유하는 값으로 유지한다. MongoDB Atlas에는 `MONGODB_DB`, `MONGODB_COLLECTION`, `ATLAS_INDEX_NAME`, `EMBEDDING_DIMENSIONS=1536`에 맞는 컬렉션·벡터 인덱스가 준비되어 있어야 한다. 키와 연결 문자열은 Git·채팅에 올리지 않는다.
+
+RAG를 끄면 배포 스크립트가 기존 RAG 컨테이너를 정리한다. 켜면 RAG를 먼저 기동하고 /health readiness가 통과해야 배포를 계속한다. Atlas 모드의 readiness는 MongoDB ping을 확인하며 OpenAI 유료 요청은 보내지 않는다. 실제 질문·색인 시 OpenAI 및 Atlas 사용료가 별도로 발생할 수 있다. 기본 API 예산은 일일 embedding 100회·LLM 40회로 낮춰 두었으며 이는 청구 금액 보증이나 AWS 비용 제한이 아니다.
+
+카카오/네이버/Google OAuth redirect URI는 도메인 및 HTTPS를 설정한 뒤 각 제공자 콘솔과 .env를 동일하게 갱신한다. 공인 IP HTTP 환경에서는 소셜 로그인이 제공자 정책에 의해 거절될 수 있다.
+
+## 5. 이미지 레지스트리(GHCR)
+
+PR #98 → #99 → #100 → #101은 순서대로 연결된 변경이다. 각 PR의 CI가 통과한 뒤 순서대로 병합해야 main에 이미지 게시 워크플로가 활성화된다. PR #100의 게시 워크플로는 main 브랜치의 MOMO Build and Test가 성공한 후 세 이미지를 SHA 태그로 게시한다.
+
+GitHub Container Registry 패키지는 저장소 공개 여부와 별개로 비공개일 수 있다. EC2에서 이미지 pull 전에 패키지 3개(momo-backend, momo-frontend, momo-rag)의 공개 여부를 확인한다.
+- 공개 패키지: 인증 없이 pull 가능
+- 비공개 패키지: read:packages 권한만 가진 토큰으로 서버에서 docker login ghcr.io를 실행한다. 토큰은 .env, 셸 기록, Git, 채팅에 저장하지 않는다.
+
+이미지 태그는 main 테스트가 성공한 커밋의 40자리 SHA를 사용한다. release 태그 대신 SHA 태그를 배포에 사용한다.
+
+## 6. 기존 로컬 DB 이전 및 Flyway
+
+운영 DB는 새 MySQL 컨테이너의 momo-mysql-data 볼륨에 저장한다. DB 볼륨은 컨테이너 재생성 후에도 유지되지만 백업을 대체하지 않는다.
+
+1. 로컬 MySQL에서 현재 서비스가 사용하는 momo_db를 확인하고 백업을 만든다. 기존 DB에는 users, reviews, movies 등 MOMO 핵심 테이블이 존재해야 한다.
+2. 로컬 MySQL에서 일관된 시점으로 덤프한다.
+
+```bash
+mysqldump --single-transaction --routines --triggers --events --hex-blob --default-character-set=utf8mb4 --databases momo_db > momo_db.sql
+```
+
+3. momo_db.sql을 SSH/SCP로 EC2에 전송한다.
+4. EC2에서 .env를 완성한 후 MySQL만 시작한다.
+
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait mysql
+```
+
+5. SQL 덤프를 root 계정으로 가져온다.
+
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -uroot' < momo_db.sql
+```
+
+6. Flyway baseline 전에 기존 DB의 핵심 테이블을 검사한다.
+
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
+```
+
+운영 배포는 기존 MOMO의 users, reviews, movies 테이블이 없으면 중단한다. 빈 DB에 baseline을 만들어 버리거나 애플리케이션 자동 DDL로 임의 초기화하지 않는다.
+
+7. 검증된 main 커밋 SHA로 배포 스크립트를 실행한다. Spring Boot가 기동할 때 Flyway가 먼저 버전 마이그레이션을 수행하고, Hibernate validate가 뒤이어 전체 엔티티 스키마를 검사한다.
+
+```bash
+bash server/scripts/deploy.sh <40자리-main-commit-sha>
+```
+
+8. 배포 후 필수 컬럼·자료형·고유 제약조건을 전용 DB 계정으로 다시 검사한다.
+
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
+```
+
+Flyway는 기존 비어 있지 않은 MOMO DB를 20261130 baseline으로 등록하고 V20261201 이후 마이그레이션을 적용한다. 과거 수동 SQL 파일은 변경 이력과 참고 자료로 남겨두며 운영에서 다시 실행하지 않는다. 이후 DB 구조 변경은 새 버전의 Flyway SQL 파일로만 추가한다. 운영에서 Hibernate update/create는 사용하지 않는다.
+
+운영 Compose는 EC2 호스트 MySQL이나 외부 DB를 직접 참조하지 않고 MySQL 8.4 컨테이너를 사용한다. 기존 데이터를 보존하려면 반드시 덤프를 새 컨테이너에 복원해야 한다. DB 볼륨은 `docker compose down -v`로 삭제하지 않는다.
+
+## 7. 배포 및 검증
+
+배포할 main 커밋 SHA를 확인한 뒤 다음을 실행한다.
+
+bash server/scripts/deploy.sh <40자리-main-commit-sha>
+
+배포 스크립트는 SHA 이미지 pull, Compose healthcheck, 홈페이지와 인증 조회 API 스모크 테스트를 수행한다. 성공한 SHA를 로컬 상태 파일에 기록하며, 이전 성공 버전이 있으면 실패 시 복구한다.
+
+최초 배포 전에는 이전 SHA가 없으므로 애플리케이션 healthcheck 실패 시 서비스 컨테이너를 중지하고 named volume은 보존한다. 최초 배포 성공 전후로 DB 백업을 별도로 확보한다.
+
+## 8. 배포 후 점검
+
+- http://<EC2_PUBLIC_IPV4>/ 접속 및 React 새로고침
+- 일반 회원가입/로그인 및 로그아웃
+- 영화 목록/검색/상세, 포스터 로딩
+- 메모 CRUD, 채팅 이미지 업로드, WebSocket 채팅
+- RAG를 활성화한 경우 실제 Atlas/OpenAI 질의
+- EC2 재부팅 후 모든 컨테이너 자동 기동
+- MySQL 및 업로드 데이터가 named volume에 남아 있는지 확인
+- 보안 그룹에서 3306, 8000, 8111이 외부에 열리지 않았는지 확인
+
+## 9. 데이터 보존 범위
+
+운영 데이터는 기능별로 다음 저장 위치를 사용한다.
+
+| 데이터 | 운영 저장 위치 | 컨테이너 재생성·재시작 |
+|---|---|---|
+| 회원·영화·리뷰·댓글·좋아요·토큰 등 DB 데이터 | MySQL 8.4 named volume | 유지 |
+| 공용 채팅 메시지 이력(최근 1,000개) | `chat_messages` 테이블 | 유지 |
+| 채팅 이미지 소유자·MIME·첨부·삭제 상태 | `chat_images` 테이블 | 유지 |
+| 채팅 이미지 파일 바이트 | `momo-chat-images` named volume | 유지 |
+| 영화 포스터 파일 | `momo-posters` named volume | 유지 |
+| RAG Stub 청크 | FastAPI 프로세스 메모리 | 소실; 실제 Atlas Engine 전환 필요 |
+
+채팅 메시지와 이미지 메타데이터는 Flyway 마이그레이션 후 MySQL에 저장된다. 이미지 바이트는 named volume에 저장하고 DB 행에 UUID 파일명, 소유자, MIME, 첨부 상태를 연결한다. 삭제는 DB에 `deletion_pending`을 먼저 기록하고 파일 정리기가 삭제를 재시도한다. 회원 탈퇴 또는 프로세스가 중간에 종료된 경우 남은 UUID 형식의 고아 파일은 24시간 유예 후 정리한다.
+
+## 10. 백업과 운영 주의사항
+
+- MySQL은 정기적으로 논리 백업하고 EC2 인스턴스 외부의 안전한 위치에 복사한다.
+- 포스터와 채팅 이미지 named volume도 별도로 백업한다.
+- 저장소의 `server/scripts/backup.sh`는 DB 덤프와 두 파일 볼륨을 별도 압축하고 SHA-256 체크섬을 생성한다.
+S3를 사용할 때는 EC2에 장기 액세스 키를 두지 않고 IAM 인스턴스 프로파일 역할을 사용한다.
+
+1. 전용 S3 버킷을 만들고 Block Public Access 전체 활성화, 버전 관리, 기본 암호화, 객체 수명 주기 정책을 적용한다.
+2. EC2 전용 IAM 역할을 만들고 인스턴스 프로파일로 연결한다. 코드나 `.env`에 Access Key/Secret Key를 저장하지 않는다.
+3. 아래 정책에서 버킷 이름을 실제 값으로 바꾸고 해당 역할에만 연결한다. 권한 범위는 `momo/` 접두사로 제한한다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListOnlyMomoBackupPrefix",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::YOUR_BACKUP_BUCKET",
+      "Condition": {
+        "StringLike": { "s3:prefix": ["momo", "momo/*"] }
+      }
+    },
+    {
+      "Sid": "ManageMomoBackupObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:AbortMultipartUpload"
+      ],
+      "Resource": "arn:aws:s3:::YOUR_BACKUP_BUCKET/momo/*"
+    }
+  ]
+}
+```
+
+4. Ubuntu 24.04 x86_64에서는 AWS CLI v2 공식 설치 스크립트를 사용한다.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y unzip
+curl -fsSL https://awscli.amazonaws.com/v2/install.sh | sudo bash -s -- --system
+aws --version
+```
+
+AWS CLI v2 설치 문서는 [AWS 공식 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)를 따른다. 설치 후 인스턴스 프로파일이 연결됐는지 `aws sts get-caller-identity`로 확인한다. 로컬 자격 증명 파일이나 환경변수에 액세스 키를 만들지 않는다.
+
+5. EC2의 `.env`에 `MOMO_BACKUP_S3_URI=s3://YOUR_BACKUP_BUCKET/momo`를 지정한다. 기본 SSE-S3 암호화를 사용하면 `MOMO_BACKUP_KMS_KEY_ID`는 비워 둔다.
+6. 고객 관리형 KMS 키를 선택하면 위 S3 권한 외에 해당 키의 `kms:GenerateDataKey`, `kms:Encrypt`, `kms:Decrypt` 권한을 해당 키 ARN에만 부여하고 키 정책에서도 EC2 역할을 허용한다. `MOMO_BACKUP_KMS_KEY_ID`에는 키 ARN 또는 ID를 입력한다.
+7. `MOMO_BACKUP_S3_URI`와 KMS 설정을 비워 두면 백업은 EC2 로컬에만 남으며 인스턴스 장애 복구 수단이 되지 않는다.
+
+- systemd 백업 예약은 다음처럼 설치한다.
+  ```bash
+  sudo install -m 0644 server/systemd/momo-backup.service /etc/systemd/system/
+  sudo install -m 0644 server/systemd/momo-backup.timer /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now momo-backup.timer
+  systemctl list-timers momo-backup.timer
+  ```
+- 최초 백업 이후에는 별도 복구 환경에서 DB와 파일 아카이브를 실제로 복원하는 리허설을 수행한다. 체크섬 검증만으로 복구 가능성이 증명되지는 않는다.
+
+수동 백업은 다음 명령으로 실행하고, 상태·타이머를 확인한다.
+
+```bash
+sudo systemctl start momo-backup.service
+sudo systemctl status momo-backup.service --no-pager
+systemctl list-timers momo-backup.timer
+```
+
+복구는 기존 운영 DB와 업로드 파일을 백업 시점으로 덮어쓴다. 서비스 중단과 데이터 손실 영향을 검토한 뒤, DB·포스터·채팅 이미지 세 파일과 SHA-256 manifest가 같은 타임스탬프인지 확인한다. S3 백업을 복원할 때는 아래처럼 동일한 타임스탬프 폴더의 네 파일을 모두 EC2 로컬 백업 폴더로 내려받는다. `TIMESTAMP`는 실제 백업 폴더 이름으로 바꾼다.
+
+```bash
+TIMESTAMP=20261201T031500Z
+BACKUP_DIR=/opt/momo/backups
+S3_BACKUP_URI=s3://YOUR_BACKUP_BUCKET/momo/$TIMESTAMP
+sudo mkdir -p "$BACKUP_DIR"
+sudo chown "$USER":"$USER" "$BACKUP_DIR"
+for FILE in \
+  "momo-db-$TIMESTAMP.sql.gz" \
+  "momo-posters-$TIMESTAMP.tar.gz" \
+  "momo-chat-images-$TIMESTAMP.tar.gz" \
+  "momo-checksums-$TIMESTAMP.sha256"; do
+  aws s3 cp "$S3_BACKUP_URI/$FILE" "$BACKUP_DIR/$FILE" --only-show-errors
+done
+(cd "$BACKUP_DIR" && sha256sum --check "momo-checksums-$TIMESTAMP.sha256")
+```
+
+이후 아래와 같이 실행한다.
+
+```bash
+sudo MOMO_RESTORE_CONFIRM=YES bash /opt/momo/server/scripts/restore.sh \
+  /opt/momo/backups/momo-db-<timestamp>.sql.gz \
+  /opt/momo/backups/momo-posters-<timestamp>.tar.gz \
+  /opt/momo/backups/momo-chat-images-<timestamp>.tar.gz
+```
+
+복구 스크립트는 frontend/backend를 중지하고 MySQL과 두 named volume을 복원한 뒤, backend의 Flyway·Hibernate 검증과 MySQL 필수 스키마 검사를 통과해야 frontend를 다시 노출한다. 복구 도중 오류가 발생하면 frontend/backend를 중지 상태로 두므로 로그와 DB 상태를 확인한 후 수동으로 재개한다.
+- docker compose down -v는 DB와 파일 볼륨을 삭제하므로 운영에서 실행하지 않는다.
+- EC2 한 대 구성은 단일 장애 지점이다. 중요한 데이터가 생기면 별도 백업 및 복구 리허설을 먼저 수행한다.
+- 도메인 연결 후 A 레코드를 EC2 공인 IP에 연결하고 80/443을 설정한 뒤 HTTPS 구성을 적용한다.

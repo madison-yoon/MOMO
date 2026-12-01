@@ -17,7 +17,7 @@ public class RagClient {
     private final RestClient queryHttp;
     public RagClient(@Value("${RAG_ENABLED:false}") boolean enabled,
         @Value("${RAG_BASE_URL:http://127.0.0.1:8000}") String base,
-        @Value("${RAG_SERVICE_TOKEN:}") String token,
+        @Value("${RAG_SERVICE_TOKEN:${SERVICE_TOKEN:}}") String token,
         @Value("${RAG_CONNECT_TIMEOUT_MS:500}") int connect,
         @Value("${RAG_READ_TIMEOUT_MS:#{'${RAG_ENGINE:stub}' == 'atlas' ? 15000 : 1000}}") int read,
         @Value("${RAG_QUERY_CONNECT_TIMEOUT_MS:500}") int queryConnect,

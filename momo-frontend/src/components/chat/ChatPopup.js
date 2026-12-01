@@ -36,12 +36,11 @@ import {
 } from "../../styles/legacy/chatPopup.style";
 
 const HTTP_BASE_URL = (
-  process.env.REACT_APP_API_BASE_URL || "http://localhost:8111"
+  process.env.REACT_APP_API_BASE_URL ?? "http://localhost:8111"
 ).replace(/\/+$/, "");
-const WS_BASE_URL = HTTP_BASE_URL.replace(/^http:/i, "ws:").replace(
-  /^https:/i,
-  "wss:",
-);
+const WS_BASE_URL = HTTP_BASE_URL
+  ? HTTP_BASE_URL.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:")
+  : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
 const BASE_RECONNECT_DELAY_MS = 500;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const AUTH_FAILURE_CODES = new Set([

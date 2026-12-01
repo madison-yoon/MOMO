@@ -1,5 +1,5 @@
 const API_BASE_URL = (
-  process.env.REACT_APP_API_BASE_URL || "http://localhost:8111"
+  process.env.REACT_APP_API_BASE_URL ?? "http://localhost:8111"
 ).replace(/\/+$/, "");
 
 export function resolvePosterUrl(value) {

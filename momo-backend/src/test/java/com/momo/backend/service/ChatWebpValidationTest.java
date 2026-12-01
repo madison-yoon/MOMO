@@ -1,12 +1,23 @@
 package com.momo.backend.service;
 
+import com.momo.backend.entity.User;
+import com.momo.backend.repository.ChatImageRepository;
+import com.momo.backend.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
@@ -15,8 +26,42 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import static org.junit.jupiter.api.Assertions.*;
 
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:chat-webp-validation;DB_CLOSE_DELAY=-1;MODE=MySQL",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "jwt.secret=TW9tb1Rlc3RPbmx5U2VjcmV0S2V5Rm9ySlZUVGVzdHMxMjM0NQ=="
+})
+@ActiveProfiles("test")
 class ChatWebpValidationTest {
-    @TempDir Path directory;
+    private static final Path directory = Path.of(System.getProperty("java.io.tmpdir"), "momo-chat-webp-test");
+    @Autowired ChatImageStorageService service;
+    @Autowired ChatImageRepository images;
+    @Autowired UserRepository users;
+
+    @DynamicPropertySource
+    static void storage(DynamicPropertyRegistry registry) {
+        registry.add("momo.storage.chat-image-dir", () -> directory.toString());
+    }
+
+    @BeforeEach
+    void reset() throws Exception {
+        Files.createDirectories(directory);
+        images.deleteAll();
+        try (var paths = Files.walk(directory)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                if (!path.equals(directory)) Files.deleteIfExists(path);
+            }
+        }
+    }
+
+    long ownerId() {
+        String suffix=UUID.randomUUID().toString().replace("-", "");
+        return users.saveAndFlush(new User("m"+suffix.substring(0,12),"test-hash",
+                "n"+suffix.substring(0,8),suffix+"@example.test")).getUserId();
+    }
 
     @Test void rejectsContainerWithNoImageBitstream() {
         assertRejected(chunkFile("VP8X", canvas(1,1)));
@@ -31,11 +76,11 @@ class ChatWebpValidationTest {
     }
 
     @Test void decodesNormalLossyAndLosslessWebpDespiteMisleadingFileNameAndMime() throws Exception {
-        var service=new ChatImageStorageService(directory.toString());
         for(String fixture:new String[]{"small_1x1.webp","blue_tile.webp","lossless.transparent.webp","2_webp_ll.webp"}) {
+            long owner = ownerId();
             byte[] data=fixture(fixture);
-            String id=service.store(new MockMultipartFile("file","renamed.png","image/png",data),1L);
-            service.attachToMessage(id,1L);
+            String id=service.store(new MockMultipartFile("file","renamed.png","image/png",data),owner);
+            service.attachToMessage(id,owner);
             assertEquals("image/webp",service.read(id).contentType());
             assertArrayEquals(data,service.read(id).bytes());
             assertTrue(Files.exists(directory.resolve(id+".webp")));
@@ -45,9 +90,9 @@ class ChatWebpValidationTest {
     @Test void pngWithWebpExtensionIsStillServedAsPng() throws Exception {
         var encoded=new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(1,1,BufferedImage.TYPE_INT_RGB),"png",encoded);
-        var service=new ChatImageStorageService(directory.toString());
-        String id=service.store(new MockMultipartFile("file","renamed.webp","image/webp",encoded.toByteArray()),1L);
-        service.attachToMessage(id,1L);
+        long owner = ownerId();
+        String id=service.store(new MockMultipartFile("file","renamed.webp","image/webp",encoded.toByteArray()),owner);
+        service.attachToMessage(id,owner);
         assertEquals("image/png",service.read(id).contentType());
     }
 
@@ -59,9 +104,9 @@ class ChatWebpValidationTest {
     @Test void decodesAllFramesOfNormalAnimationAndRejectsDamagedLaterFrame() throws Exception {
         byte[] frame=firstImageChunk(fixture("small_1x1.webp"));
         byte[] valid=animation(frame,frame);
-        var service=new ChatImageStorageService(directory.toString());
-        String id=service.store(new MockMultipartFile("file","animation.webp","image/webp",valid),1L);
-        service.attachToMessage(id,1L);
+        long owner = ownerId();
+        String id=service.store(new MockMultipartFile("file","animation.webp","image/webp",valid),owner);
+        service.attachToMessage(id,owner);
         assertEquals("image/webp",service.read(id).contentType());
         // 정상 프레임 헤더를 유지해 뒤쪽 압축 데이터를 디코딩해야 손상을 발견하도록 구성한다.
         byte[] broken=chunk("VP8 ",Arrays.copyOfRange(frame,8,18));
@@ -151,10 +196,9 @@ class ChatWebpValidationTest {
     }
 
     void assertRejected(byte[] data) {
-        var service=new ChatImageStorageService(directory.toString());
         long before=fileCount();
         ResponseStatusException error=assertThrows(ResponseStatusException.class,()->service.store(
-                new MockMultipartFile("file","spoof.png","image/png",data),1L));
+                new MockMultipartFile("file","spoof.png","image/png",data),ownerId()));
         assertEquals(400,error.getStatusCode().value());
         assertEquals(before,fileCount(),"Rejected input must not leave a stored/partial file");
     }

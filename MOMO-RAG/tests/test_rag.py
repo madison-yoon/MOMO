@@ -1,8 +1,10 @@
 """가상 리뷰만 사용하는 1~3차시 검증. 실제 MOMO DB에 접근하지 않는다."""
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from engine import StubEngine
 from settings import Settings
 from app import app
@@ -40,6 +42,19 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.engine.delete(910001), 0)
 
 class ApiTest(unittest.TestCase):
+    def test_lifespan_applies_configured_worker_thread_limit(self):
+        limiter = SimpleNamespace(total_tokens=40)
+        env = {"SERVICE_TOKEN": "test-only", "RAG_MAX_WORKER_THREADS": "2"}
+        with patch.dict(os.environ, env), patch("app.to_thread.current_default_thread_limiter", return_value=limiter):
+            with TestClient(app):
+                self.assertEqual(limiter.total_tokens, 2)
+
+    def test_lifespan_rejects_invalid_worker_thread_limit(self):
+        with patch.dict(os.environ, {"SERVICE_TOKEN": "test-only", "RAG_MAX_WORKER_THREADS": "0"}):
+            with self.assertRaises(ValidationError):
+                with TestClient(app):
+                    pass
+
     def test_lifespan_auth_index_delete_and_query(self):
         with patch.dict(os.environ, {"SERVICE_TOKEN": "test-only"}):
             with TestClient(app) as client:

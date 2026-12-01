@@ -28,13 +28,14 @@ UNIQUE(provider,provider_id), email VARCHAR(254) NULL. 일반 회원가입의 �
 
 ## 2. 비밀 설정
 
-momo-backend/.env.example을 .env로 복사하고 DB_URL, DB_USERNAME, DB_PASSWORD, JWT_SECRET,
-KOBIS_API, KMDB_API, TMDB_API를 각자 설정한다. 기존 DB 연결값·서명키는 팀 관리값을 사용한다.
+저장소 루트의 `.env.example`을 루트 `.env`로 복사하고 DB_URL, DB_USERNAME, DB_PASSWORD, JWT_SECRET,
+KOBIS_API, KMDB_API, TMDB_API를 설정한다. 기존 DB 연결값·서명키는 그대로 사용한다.
 OAuth 키: KAKAO_CLIENT_ID/KAKAO_CLIENT_SECRET, NAVER_CLIENT_ID/NAVER_CLIENT_SECRET,
 GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET. 실제 값은 공유 문서·PR·React에 넣지 않는다.
+기존 `momo-backend/.env` 또는 `MOMO-RAG/.env`가 있다면 `scripts/merge-env-files.ps1`로 루트 파일에 합친 뒤 하위 파일을 제거한다.
 .env는 Spring Config import가 읽는 properties 형식의 KEY=value를 사용하며 따옴표 없이 작성한다.
-Google에서 다운로드한 client_secret JSON은 업로드하지 않는다. 백엔드는 필요한 client_id/secret만 .env에서 읽는다.
-.env.example에는 공개 로컬 주소와 빈 값만 들어 있다.
+Google에서 다운로드한 client_secret JSON은 업로드하지 않는다. 백엔드는 필요한 client_id/secret만 루트 .env에서 읽는다.
+
 
 ## 3. 공급자 콘솔 — 로컬 환경
 

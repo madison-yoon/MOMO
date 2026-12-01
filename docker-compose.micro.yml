@@ -1,0 +1,57 @@
+services:
+  mysql:
+    mem_limit: 224m
+    memswap_limit: 352m
+    cpus: 0.4
+    healthcheck:
+      interval: 10s
+      timeout: 8s
+      retries: 24
+      start_period: 60s
+    volumes:
+      - ./server/mysql/conf.d/micro.cnf:/etc/mysql/conf.d/99-momo.cnf:ro
+
+  backend:
+    mem_limit: 416m
+    memswap_limit: 544m
+    cpus: 0.75
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms48m -Xmx128m -XX:MaxMetaspaceSize=120m -XX:ReservedCodeCacheSize=16m -XX:MaxDirectMemorySize=16m -Xss384k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8"
+      RAG_ENABLED: "${RAG_ENABLED:-false}"
+      SERVER_TOMCAT_THREADS_MAX: "24"
+      SERVER_TOMCAT_THREADS_MINSPARE: "3"
+      SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "3"
+      SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: "1"
+      SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT: "2000"
+      MOMO_ASYNC_POSTER_ENSURE_THREADS: "1"
+      MOMO_ASYNC_POSTER_ENSURE_QUEUE_CAPACITY: "50"
+      MOMO_ASYNC_BOXOFFICE_THREADS: "1"
+      MOMO_ASYNC_BOXOFFICE_QUEUE_CAPACITY: "10"
+      MOMO_ASYNC_POSTER_THREADS: "1"
+      MOMO_ASYNC_POSTER_QUEUE_CAPACITY: "25"
+      MOMO_CATALOG_SYNC_ENABLED: "false"
+      MOMO_CATALOG_ENRICHMENT_ENABLED: "false"
+      MOMO_POSTER_RETRY_ENABLED: "false"
+      MOMO_POSTER_MIGRATION_ENABLED: "false"
+      MOMO_BOXOFFICE_SCHEDULER_ENABLED: "false"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=48m
+
+  rag:
+    mem_limit: 192m
+    memswap_limit: 320m
+    cpus: 0.35
+    environment:
+      RAG_MAX_WORKER_THREADS: "2"
+      MALLOC_ARENA_MAX: "2"
+      DAILY_EMBEDDING_REQUESTS: "${DAILY_EMBEDDING_REQUESTS:-100}"
+      DAILY_LLM_REQUESTS: "${DAILY_LLM_REQUESTS:-40}"
+      CHUNK_SIZE: "400"
+      CHUNK_OVERLAP: "60"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+
+  frontend:
+    mem_limit: 48m
+    memswap_limit: 64m
+    cpus: 0.15

@@ -1,0 +1,15 @@
+[mysqld]
+# t3.micro with RAG enabled: keep the database cache small and concurrency bounded.
+performance_schema=OFF
+innodb_buffer_pool_size=48M
+innodb_redo_log_capacity=32M
+innodb_log_buffer_size=4M
+max_connections=12
+thread_cache_size=2
+table_open_cache=64
+tmp_table_size=4M
+max_heap_table_size=4M
+sort_buffer_size=256K
+join_buffer_size=128K
+read_buffer_size=64K
+read_rnd_buffer_size=128K
