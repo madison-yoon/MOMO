@@ -13,7 +13,7 @@
 
 ### Free Tier와 메모리 적합성
 
-AWS Free Tier의 EC2 자격은 계정 생성 시점과 계정 플랜에 따라 달라진다. 2025-07-15 이전 생성 계정은 기존 12개월 혜택(t2.micro/t3.micro) 기준이며, 그 이후 신규 계정은 6개월 Free Plan/크레딧과 함께 t3.small 등 추가 인스턴스가 eligible로 표시될 수 있다. 이미 보유한 계정이라는 사실만으로 현재 t3.small 또는 t3.micro 사용료가 면제된다고 판단할 수 없다. 실제 계정의 Free Tier 사용량 화면과 EC2 생성 화면에서 Free tier eligible 표시를 확인한다.
+AWS Free Tier는 계정 생성일과 플랜에 따라 달라진다. 2025-07-15 이전 생성 계정의 기존 12개월 EC2 혜택은 계정 생성 후 12개월까지만 유효하며, 2026-12-01 현재 해당 구간에 새로 진입할 수 있는 계정은 없다. 2025-07-15 이후 신규 고객은 Free Plan 또는 Paid Plan을 선택하며, Free Plan은 생성 후 6개월 또는 크레딧 소진 시점 중 먼저 도달한 때 종료된다. EC2 Free Tier eligible 인스턴스는 t3.micro 외에 t3.small도 포함될 수 있지만, 기존 계정이라는 이유만으로 새 Free Plan이나 가입 크레딧이 부여되지는 않는다. 기존 AWS 계정의 실제 플랜·크레딧 잔액·Free Tier 사용 가능량과 EC2 생성 화면의 Free tier eligible 표시를 확인한 뒤 인스턴스 유형을 선택한다. Free Plan 종료 후 계속 사용할 경우 Paid Plan 전환이 필요할 수 있다.
 
 | 프로파일 | 인스턴스 메모리 | Compose | RAG | 용도 |
 |---|---:|---|---|---|
@@ -26,7 +26,7 @@ t3.micro는 1 GiB이므로 micro 모드에서만 실행한다. 1 GiB Swap은 OOM
 
 t3 계열을 선택할 경우 EC2 생성 화면의 Credit specification은 비용 상한을 우선해 Standard로 지정한다. T3는 기본적으로 Unlimited로 시작하며, 장시간 기준 CPU 사용률을 초과하면 잉여 CPU 크레딧 요금이 추가될 수 있다. Standard에서는 크레딧이 소진되면 CPU 성능이 제한되지만 예기치 않은 Unlimited 잉여 크레딧 비용은 방지할 수 있다.
  
-공인 IPv4는 별도 비용 항목이다. AWS VPC 가격표 기준 사용 중·유휴 퍼블릭 IPv4 모두 시간당 USD 0.005이며 30일 계속 사용하면 약 USD 3.60이다. 계정에 적용되는 EC2 Free Tier/크레딧의 공인 IPv4 포함량이 남아 있는지 Billing 화면에서 확인한다. Free Tier 사용량이 끝났다면 EC2 인스턴스 시간이 무료여도 공인 IPv4 비용은 발생할 수 있다.
+공인 IPv4는 별도 비용 항목이다. AWS VPC 가격표 기준 사용 중·유휴 퍼블릭 IPv4 모두 시간당 USD 0.005이며 30일 계속 사용하면 약 USD 3.60이다. 계정에 적용되는 EC2 Free Tier/크레딧의 공인 IPv4 포함량이 남아 있는지 Billing 화면에서 확인한다. Free Tier 사용량이 끝났다면 EC2 인스턴스 시간이 무료여도 공인 IPv4 비용은 발생할 수 있다. EBS는 provision한 용량 기준으로 과금되며, 구형 Free Tier는 EBS 30GB 범위가 있지만 신규 고객 플랜은 크레딧 적용 방식이다. 30GiB gp3를 만들기 전에 남은 Free Tier/크레딧과 월 예상 비용을 확인하고, 종료한 EC2에 연결이 끊긴 EBS 볼륨이나 스냅샷이 남아 있지 않은지도 점검한다.
 
 RDS, NAT Gateway, Load Balancer는 초기 구성에서 사용하지 않는다. MySQL은 internal 전용 Docker 네트워크에 두고 MySQL 포트(3306), Spring Boot(8111), RAG(8000)는 호스트 포트로 공개하지 않는다. Backend만 애플리케이션망과 DB망 양쪽에 연결한다.
 
