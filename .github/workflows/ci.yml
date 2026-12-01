@@ -120,6 +120,7 @@ jobs:
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml config --quiet
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.validation.yml config --quiet
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml config --quiet
           bash -n server/scripts/*.sh
           sh -n server/scripts/mysql-healthcheck.sh
           sh -n server/scripts/mysql-baseline-check.sh
@@ -231,6 +232,45 @@ jobs:
       - name: Clean up integration stack
         if: always()
         run: docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml down -v --remove-orphans
+
+      - name: Verify 1 GiB micro profile without the optional RAG container
+        run: |
+          COMPOSE_MICRO="docker compose -p momo-micro --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml"
+          $COMPOSE_MICRO up -d --build --wait --wait-timeout 360 mysql
+          $COMPOSE_MICRO exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot "$MYSQL_DATABASE"' < server/scripts/mysql-baseline-fixture.sql
+          $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
+          $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 300 backend
+          $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
+          $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 120 frontend
+          test -z "$($COMPOSE_MICRO ps -q rag)"
+          for service in mysql backend frontend; do
+            CONTAINER_ID="$($COMPOSE_MICRO ps -q "$service")"
+            test -n "$CONTAINER_ID"
+            MEMORY_LIMIT="$(docker inspect -f '{{.HostConfig.Memory}}' "$CONTAINER_ID")"
+            test "$MEMORY_LIMIT" -gt 0
+          done
+          curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
+          LOGIN_ID="micro${GITHUB_RUN_ID}"
+          curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/signup \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\",\"nickname\":\"MicroTest\",\"email\":\"$LOGIN_ID@example.test\"}" \
+            -o /tmp/micro-signup.json
+          curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -o /tmp/micro-login.json
+          jq -e '.accessToken | strings | length > 30' /tmp/micro-login.json
+          $COMPOSE_MICRO up -d --force-recreate --wait --wait-timeout 300 backend
+          curl --fail --silent --show-error --retry 8 --retry-delay 2 \
+            -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -o /tmp/micro-login-after-recreate.json
+          jq -e '.accessToken | strings | length > 30' /tmp/micro-login-after-recreate.json
+
+      - name: Clean up micro profile
+        if: always()
+        run: docker compose -p momo-micro --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml down -v --remove-orphans
 
       - name: Build production Docker images independently
         uses: docker/build-push-action@v7.4.0
