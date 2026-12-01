@@ -2,7 +2,7 @@
 # Replace __MOMO_DOMAIN__ with the DNS name registered for this server.
 
 server {
-    listen 80;
+    listen 8080;
     server_name __MOMO_DOMAIN__;
 
     location /.well-known/acme-challenge/ {
@@ -16,7 +16,7 @@ server {
 }
 
 server {
-    listen 443 ssl;
+    listen 8443 ssl;
     server_name __MOMO_DOMAIN__;
 
     ssl_certificate /etc/letsencrypt/live/__MOMO_DOMAIN__/fullchain.pem;
