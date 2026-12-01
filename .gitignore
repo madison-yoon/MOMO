@@ -27,3 +27,6 @@ MOMO-RAG/.idea/
 /server/.deploy-state
 /server/.deploy.lock
 /server/certbot-webroot/
+
+# Production-only database and persistent-volume backups
+/backups/
