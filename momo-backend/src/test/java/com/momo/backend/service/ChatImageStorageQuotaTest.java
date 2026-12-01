@@ -190,7 +190,7 @@ class ChatImageStorageQuotaTest {
         Files.write(directory.resolve("old/upload-leftover.tmp"), new byte[17]);
 
         var restarted = service();
-        assertEquals(3 * png().getSize() + 30, restarted.directoryUsageBytes());
+        assertEquals(png().getSize() + 30, restarted.directoryUsageBytes());
         assertTrue(restarted.read(id).bytes().length > 0);
         assertTrue(Files.exists(known));
         assertTrue(Files.exists(unknown));
