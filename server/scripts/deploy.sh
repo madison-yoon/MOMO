@@ -30,7 +30,7 @@ PUBLIC_URL="$(read_env MOMO_PUBLIC_URL)"
 DOMAIN="$(read_env MOMO_DOMAIN)"
 FIREBASE_HOST_PATH="$(read_env FIREBASE_CREDENTIALS_HOST_PATH)"
 if [[ -z "$FIREBASE_HOST_PATH" ]]; then
-  FIREBASE_HOST_PATH="./config/firebase-service-account.json"
+  FIREBASE_HOST_PATH="./momo-backend/config/firebase-service-account.json"
 fi
 if [[ "$FIREBASE_HOST_PATH" != /* ]]; then
   FIREBASE_HOST_PATH="$APP_DIR/$FIREBASE_HOST_PATH"
