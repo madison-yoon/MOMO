@@ -44,6 +44,7 @@ public class ChatImageStorageService {
     static final long MAX_DIRECTORY_BYTES = 1024L * 1024 * 1024;
     private static final int MAX_UPLOADS_PER_MINUTE = 10;
     private static final long PENDING_UPLOAD_TTL_SECONDS = 30 * 60;
+    private static final long ORPHAN_FILE_TTL_SECONDS = 24 * 60 * 60;
     private static final int MAX_IMAGE_PIXELS = 20_000_000;
 
     private final Path imageDirectory;
@@ -238,6 +239,32 @@ public class ChatImageStorageService {
                 images.delete(image);
                 removed++;
             }
+        }
+        removed += cleanupOldOrphanFiles();
+        return removed;
+    }
+
+    /**
+     * 회원 탈퇴 cascade 또는 DB 커밋 직전 프로세스 종료로 남은 앱 UUID 파일만
+     * 24시간 유예 후 정리한다. 임의 파일과 임시/하위 디렉터리는 자동 삭제하지 않는다.
+     */
+    private int cleanupOldOrphanFiles() {
+        long cutoffMillis = clock.instant().minusSeconds(ORPHAN_FILE_TTL_SECONDS).toEpochMilli();
+        int removed = 0;
+        try (var files = Files.newDirectoryStream(imageDirectory)) {
+            for (Path file : files) {
+                if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
+                String name = file.getFileName().toString();
+                if (!name.matches("[0-9a-f-]{36}\\.(jpg|png|webp)")) continue;
+                String imageId = name.substring(0, name.lastIndexOf('.'));
+                if (images.existsById(imageId)
+                        || Files.getLastModifiedTime(file, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis() >= cutoffMillis) {
+                    continue;
+                }
+                if (deleteFileQuietly(file)) removed++;
+            }
+        } catch (IOException exception) {
+            log.warn("오래된 채팅 이미지 파일 목록을 확인하지 못했습니다.");
         }
         return removed;
     }
