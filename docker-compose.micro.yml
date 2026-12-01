@@ -1,0 +1,18 @@
+services:
+  mysql:
+    mem_limit: 256m
+    memswap_limit: 384m
+    volumes:
+      - ./server/mysql/conf.d/micro.cnf:/etc/mysql/conf.d/99-momo.cnf:ro
+
+  backend:
+    mem_limit: 448m
+    memswap_limit: 640m
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx192m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Dfile.encoding=UTF-8"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+
+  frontend:
+    mem_limit: 48m
+    memswap_limit: 64m
