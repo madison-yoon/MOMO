@@ -20,8 +20,18 @@ fi
 
 CURRENT_SWAP_KB="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)"
 REQUIRED_SWAP_KB=$((SWAP_SIZE_MB * 1024))
+SWAP_FILE_ACTIVE=0
+if swapon --noheadings --raw --show=NAME | grep -Fxq "$SWAP_FILE"; then
+  SWAP_FILE_ACTIVE=1
+fi
+
 if (( CURRENT_SWAP_KB >= REQUIRED_SWAP_KB )); then
-  echo "기존 Swap이 충분합니다: ${CURRENT_SWAP_KB} KiB"
+  echo "활성 Swap이 충분합니다: ${CURRENT_SWAP_KB} KiB"
+  # Persist only the swapfile that actually exists and is active. Do not add a
+  # dangling /swapfile entry when the host already uses a swap partition/file elsewhere.
+  if [[ "$SWAP_FILE_ACTIVE" == "1" ]] && ! grep -qE '^/swapfile[[:space:]]+none[[:space:]]+swap' /etc/fstab; then
+    printf '/swapfile none swap sw 0 0\n' >> /etc/fstab
+  fi
 else
   if [[ -e "$SWAP_FILE" ]]; then
     echo "$SWAP_FILE이 이미 존재하지만 활성 Swap이 충분하지 않습니다. 수동 확인 전에는 덮어쓰지 않습니다." >&2
@@ -29,7 +39,7 @@ else
   fi
   AVAILABLE_KB="$(df -Pk / | awk 'NR==2 {print $4}')"
   if (( AVAILABLE_KB < REQUIRED_SWAP_KB + 1048576 )); then
-    echo "루트 디스크 여유 공간이 부족합니다. 1GiB 이상의 여유 공간이 필요합니다." >&2
+    echo "루트 디스크 여유 공간이 부족합니다. Swap 파일 외에 최소 1GiB 여유 공간이 필요합니다." >&2
     exit 1
   fi
 
@@ -41,10 +51,9 @@ else
   chmod 0600 "$SWAP_FILE"
   mkswap "$SWAP_FILE"
   swapon "$SWAP_FILE"
-fi
-
-if ! grep -qE '^/swapfile[[:space:]]+none[[:space:]]+swap' /etc/fstab; then
-  printf '/swapfile none swap sw 0 0\n' >> /etc/fstab
+  if ! grep -qE '^/swapfile[[:space:]]+none[[:space:]]+swap' /etc/fstab; then
+    printf '/swapfile none swap sw 0 0\n' >> /etc/fstab
+  fi
 fi
 cat > /etc/sysctl.d/90-momo-memory.conf <<EOF
 vm.swappiness=$SWAPPINESS
