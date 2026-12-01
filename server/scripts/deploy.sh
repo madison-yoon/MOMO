@@ -271,7 +271,7 @@ if ! dc exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh; then
 fi
 
 # Spring Boot runs Flyway migrations before Hibernate validate. No update/create is allowed.
-if ! dc up -d --wait --wait-timeout 300 backend; then
+if ! dc up -d --wait --wait-timeout 360 backend; then
   echo "백엔드 기동 또는 Flyway 마이그레이션/ Hibernate 스키마 검증 실패." >&2
   restore_last_good || true
   exit 1
