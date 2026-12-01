@@ -67,6 +67,12 @@ if [[ ! "$WEB_PORT" =~ ^[0-9]{1,5}$ ]] || (( WEB_PORT < 1 || WEB_PORT > 65535 ))
   exit 1
 fi
 LOCAL_HTTP_URL="http://127.0.0.1:$WEB_PORT"
+LOCAL_SMOKE_URL="$LOCAL_HTTP_URL"
+CURL_RESOLVE=()
+if [[ "$HTTPS_ENABLED" == "true" ]]; then
+  LOCAL_SMOKE_URL="https://$DOMAIN"
+  CURL_RESOLVE=(--resolve "$DOMAIN:443:127.0.0.1")
+fi
 
 if [[ "$HTTPS_ENABLED" == "true" ]]; then
   if [[ ! -f "$APP_DIR/nginx/https.conf" ]]; then
@@ -144,13 +150,13 @@ if ! dc up -d --wait --wait-timeout 300; then
 fi
 
 # 로드 밸런서·공인 IP·NAT hairpin 동작에 의존하지 않고 EC2 로컬 Nginx 진입점을 검사한다.
-if ! curl -fsS --retry 5 --retry-delay 3 --retry-connrefused --max-time 15 "$LOCAL_HTTP_URL/" -o /dev/null; then
-  echo "로컬 Nginx 홈페이지 스모크 테스트 실패: $LOCAL_HTTP_URL" >&2
+if ! curl "${CURL_RESOLVE[@]}" -fsS --retry 5 --retry-delay 3 --retry-connrefused --max-time 15 "$LOCAL_SMOKE_URL/" -o /dev/null; then
+  echo "로컬 Nginx 홈페이지 스모크 테스트 실패: $LOCAL_SMOKE_URL" >&2
   restore_last_good || true
   exit 1
 fi
-if ! curl -fsS --retry 5 --retry-delay 3 --retry-connrefused --max-time 15 "$LOCAL_HTTP_URL/api/auth/exists/id/momo-deploy-health-check" -o /dev/null; then
-  echo "Nginx → Spring API 스모크 테스트 실패: $LOCAL_HTTP_URL/api" >&2
+if ! curl "${CURL_RESOLVE[@]}" -fsS --retry 5 --retry-delay 3 --retry-connrefused --max-time 15 "$LOCAL_SMOKE_URL/api/auth/exists/id/momo-deploy-health-check" -o /dev/null; then
+  echo "Nginx → Spring API 스모크 테스트 실패: $LOCAL_SMOKE_URL/api" >&2
   restore_last_good || true
   exit 1
 fi
