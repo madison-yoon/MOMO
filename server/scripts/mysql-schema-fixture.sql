@@ -35,7 +35,8 @@ CREATE TABLE chat_messages (
 CREATE TABLE chat_images (
   image_id VARCHAR(36) NOT NULL PRIMARY KEY,
   owner_id BIGINT NOT NULL,
-  file_name VARCHAR(80) NOT NULL UNIQUE,
+  file_name VARCHAR(80) NOT NULL,
+  UNIQUE KEY uk_chat_images_file_name (file_name),
   content_type VARCHAR(50) NOT NULL,
   created_at DATETIME(6) NOT NULL,
   attached BOOLEAN NOT NULL DEFAULT FALSE,
