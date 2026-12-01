@@ -19,9 +19,9 @@ AWS Free Tier는 계정 생성일과 플랜에 따라 달라진다. 2025-07-15 �
 |---|---:|---|---|---|
 | micro | 1 GiB급 | docker-compose.micro.yml 적용 | 선택 활성화(192 MiB 제한) | t3.micro 저동시성 운영 |
 
-micro 프로파일의 컨테이너 메모리 상한은 MySQL 192 MiB, Spring Boot 384 MiB, Nginx 48 MiB, RAG 192 MiB로 합계 816 MiB다. 이론상 상한 기준 호스트 OS와 Docker에 208 MiB가 남지만, 메모리 상한은 예약량이 아니며 실제 RAM 사용량과 Linux 캐시·Docker 데몬 사용량에 따라 여유는 달라진다. 1 GiB Swap은 비상 버퍼이며 RAM을 대체하지 않는다.
+micro 프로파일의 컨테이너 메모리 상한은 MySQL 224 MiB, Spring Boot 384 MiB, Nginx 48 MiB, RAG 192 MiB로 합계 848 MiB다. 이론상 상한 기준 호스트 OS와 Docker에 176 MiB가 남지만, 메모리 상한은 예약량이 아니며 실제 RAM 사용량과 Linux 캐시·Docker 데몬 사용량에 따라 여유는 달라진다. 1 GiB Swap은 비상 버퍼이며 RAM을 대체하지 않는다.
 
-저메모리 안정화를 위해 MySQL buffer pool 48 MiB·최대 연결 12개, Spring HikariCP 최대 연결 4개·Tomcat 최대 스레드 32개·백그라운드 executor 각 1개, RAG worker thread 2개로 제한한다. JVM heap은 144 MiB, metaspace는 120 MiB 상한이며 Serial GC와 단일 활성 프로세서를 사용한다. RAG는 192 MiB 메모리와 0.35 vCPU 상한을 사용하고 MySQL·백엔드도 CPU 상한을 적용한다. t3.micro에서는 전체 카탈로그 동기화·메타데이터 대량 보강·포스터 재시도/마이그레이션·박스오피스 주기 수집 스케줄러를 비활성화해 기동 직후 대량 외부 API 호출을 막는다. 기존 MySQL 데이터와 사용자 요청 기반 기능은 유지되지만 자동 카탈로그 갱신은 수행하지 않는다.
+저메모리 안정화를 위해 MySQL buffer pool 48 MiB·Performance Schema 비활성화·최대 연결 12개, Spring HikariCP 최대 연결 4개·Tomcat 최대 스레드 32개·백그라운드 executor 각 1개, RAG worker thread 2개로 제한한다. JVM heap은 144 MiB, metaspace는 120 MiB 상한이며 Serial GC와 단일 활성 프로세서를 사용한다. RAG는 192 MiB 메모리와 0.35 vCPU 상한을 사용하고 MySQL·백엔드도 CPU 상한을 적용한다. t3.micro에서는 전체 카탈로그 동기화·메타데이터 대량 보강·포스터 재시도/마이그레이션·박스오피스 주기 수집 스케줄러를 비활성화해 기동 직후 대량 외부 API 호출을 막는다. 기존 MySQL 데이터와 사용자 요청 기반 기능은 유지되지만 자동 카탈로그 갱신은 수행하지 않는다.
 
 실제 RAG는 OpenAI API와 MongoDB Atlas를 사용하는 `RAG_ENGINE=atlas` 구성을 권장한다. 모델 가중치를 EC2에 올리는 구조가 아니므로 외부 서비스 연결과 낮은 동시성으로 t3.micro의 메모리 사용을 줄인다. 이 자원 구성은 단일·저동시성 운영용이며 다수 동시 질의, 대량 재색인, 지속 부하를 보장하지 않는다. 실제 Atlas/OpenAI 자격증명과 네트워크 연결은 CI에서 검증하지 않는다.
 
