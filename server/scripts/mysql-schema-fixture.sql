@@ -1,5 +1,5 @@
 CREATE TABLE users (
-  id BIGINT NOT NULL PRIMARY KEY,
+  user_id BIGINT NOT NULL PRIMARY KEY,
   provider VARCHAR(20) NOT NULL DEFAULT 'LOCAL',
   provider_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
   email VARCHAR(254) NULL,
@@ -29,7 +29,7 @@ CREATE TABLE chat_messages (
   image_id VARCHAR(36) NULL,
   KEY ix_chat_messages_user_message (user_id, message_id),
   KEY ix_chat_messages_created_message (created_at, message_id),
-  CONSTRAINT fk_chat_messages_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  CONSTRAINT fk_chat_messages_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE chat_images (
