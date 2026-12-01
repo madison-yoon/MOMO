@@ -233,10 +233,12 @@ jobs:
         if: always()
         run: docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml down -v --remove-orphans
 
-      - name: Verify 1 GiB micro profile without the optional RAG container
+      - name: Verify t3.micro profile with bounded RAG enabled
         run: |
-          COMPOSE_MICRO="docker compose -p momo-micro --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml"
-          $COMPOSE_MICRO up -d --build --wait --wait-timeout 360 mysql
+          sed -i 's/^RAG_ENABLED=.*/RAG_ENABLED=true/' .env
+          sed -i 's/^RAG_ENGINE=.*/RAG_ENGINE=stub/' .env
+          COMPOSE_MICRO="docker compose -p momo-micro --profile rag --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml"
+          $COMPOSE_MICRO up -d --build --wait --wait-timeout 360 mysql rag
           $COMPOSE_MICRO exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot "$MYSQL_DATABASE"' < server/scripts/mysql-baseline-fixture.sql
           $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
           if ! $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 300 backend; then
@@ -244,47 +246,63 @@ jobs:
             if [[ -n "$BACKEND_CID" ]]; then
               echo "Micro backend container state:"
               docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' "$BACKEND_CID"
-              docker inspect -f '{{range .State.Health.Log}}exit={{.ExitCode}} output={{.Output}}{{"\n"}}{{end}}' "$BACKEND_CID"
+              docker inspect -f '{{range .State.Health.Log}}exit={{.ExitCode}} output={{.Output}}{{"\\n"}}{{end}}' "$BACKEND_CID"
             fi
-            echo "Micro backend logs:"
-            $COMPOSE_MICRO logs --no-color --tail=250 backend mysql || true
+            echo "Micro backend/RAG/MySQL logs:"
+            $COMPOSE_MICRO logs --no-color --tail=250 backend rag mysql || true
             exit 1
           fi
           $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
           $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 120 frontend
-          test -z "$($COMPOSE_MICRO ps -q rag)"
           MYSQL_CID="$($COMPOSE_MICRO ps -q mysql)"
           BACKEND_CID="$($COMPOSE_MICRO ps -q backend)"
           FRONTEND_CID="$($COMPOSE_MICRO ps -q frontend)"
-          test -n "$MYSQL_CID" && test -n "$BACKEND_CID" && test -n "$FRONTEND_CID"
-          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$MYSQL_CID")" = "268435456"
-          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$BACKEND_CID")" = "469762048"
+          RAG_CID="$($COMPOSE_MICRO ps -q rag)"
+          test -n "$MYSQL_CID" && test -n "$BACKEND_CID" && test -n "$FRONTEND_CID" && test -n "$RAG_CID"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$MYSQL_CID")" = "201326592"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$BACKEND_CID")" = "402653184"
           test "$(docker inspect -f '{{.HostConfig.Memory}}' "$FRONTEND_CID")" = "50331648"
-          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$MYSQL_CID")" = "402653184"
-          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$BACKEND_CID")" = "671088640"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$RAG_CID")" = "201326592"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$MYSQL_CID")" = "335544320"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$BACKEND_CID")" = "536870912"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$RAG_CID")" = "335544320"
           test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$BACKEND_CID")" = "true"
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$RAG_CID")" = "true"
           test "$(docker inspect -f '{{.Config.User}}' "$BACKEND_CID")" = "10001:10001"
+          test "$(docker inspect -f '{{.Config.User}}' "$RAG_CID")" = "10001:10001"
           test "$(docker exec "$FRONTEND_CID" id -u)" = "101"
           test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$FRONTEND_CID")" = "true"
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$RAG_CID")" = "healthy"
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'RAG_ENABLED=true'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$RAG_CID" | grep -Fx 'RAG_MAX_WORKER_THREADS=2'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$RAG_CID" | grep -Fx 'MALLOC_ARENA_MAX=2'
+          # Load the same SDKs used by Atlas while the API process is already resident.
+          $COMPOSE_MICRO exec -T rag python -c 'import openai, pymongo; print("Atlas SDK imports OK")'
+          # Exercise the real internal RAG HTTP path: index, query, and delete.
+          INDEX_RESPONSE="$(printf '%s' '{"review_id":987650,"movie_code":"MICRO01","title":"Micro profile RAG smoke","content":"The t3 micro profile runs a memory bounded RAG service with constrained worker threads."}' | $COMPOSE_MICRO exec -T backend sh -c 'curl --fail --silent --show-error -X POST http://rag:8000/index -H "X-Service-Token: $RAG_SERVICE_TOKEN" -H "Content-Type: application/json" -d @-')"
+          printf '%s' "$INDEX_RESPONSE" | jq -e '.review_id == 987650 and .chunks > 0'
+          QUERY_RESPONSE="$(printf '%s' '{"question":"memory bounded RAG service","review_ids":[987650],"top_k":3}' | $COMPOSE_MICRO exec -T backend sh -c 'curl --fail --silent --show-error -X POST http://rag:8000/query -H "X-Service-Token: $RAG_SERVICE_TOKEN" -H "Content-Type: application/json" -d @-')"
+          printf '%s' "$QUERY_RESPONSE" | jq -e '.abstained == false and (.sources | length) > 0'
+          DELETE_RESPONSE="$($COMPOSE_MICRO exec -T backend sh -c 'curl --fail --silent --show-error -X DELETE http://rag:8000/index/987650 -H "X-Service-Token: $RAG_SERVICE_TOKEN"')"
+          printf '%s' "$DELETE_RESPONSE" | jq -e '.review_id == 987650'
           curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
           LOGIN_ID="micro${GITHUB_RUN_ID}"
           curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/signup \
             -H 'Content-Type: application/json' \
-            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\",\"nickname\":\"MicroTest\",\"email\":\"$LOGIN_ID@example.test\"}" \
+            -d "{\\"loginId\\":\\"$LOGIN_ID\\",\\"password\\":\\"CITestPass1!\\",\\"nickname\\":\\"MicroTest\\",\\"email\\":\\"$LOGIN_ID@example.test\\"}" \
             -o /tmp/micro-signup.json
           curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/login \
             -H 'Content-Type: application/json' \
-            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -d "{\\"loginId\\":\\"$LOGIN_ID\\",\\"password\\":\\"CITestPass1!\\"}" \
             -o /tmp/micro-login.json
           jq -e '.accessToken | strings | length > 30' /tmp/micro-login.json
           $COMPOSE_MICRO up -d --force-recreate --wait --wait-timeout 300 backend
           curl --fail --silent --show-error --retry 8 --retry-delay 2 \
             -X POST http://127.0.0.1:18080/api/auth/login \
             -H 'Content-Type: application/json' \
-            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -d "{\\"loginId\\":\\"$LOGIN_ID\\",\\"password\\":\\"CITestPass1!\\"}" \
             -o /tmp/micro-login-after-recreate.json
           jq -e '.accessToken | strings | length > 30' /tmp/micro-login-after-recreate.json
-
       - name: Clean up micro profile
         if: always()
         run: docker compose -p momo-micro --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml down -v --remove-orphans
