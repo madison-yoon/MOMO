@@ -110,6 +110,7 @@ jobs:
           fi
           if compgen -G 'server/scripts/*.sh' > /dev/null; then
             bash -n server/scripts/*.sh
+            sh -n server/scripts/mysql-healthcheck.sh
           fi
 
       - name: Start and verify production MySQL service
