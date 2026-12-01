@@ -274,6 +274,9 @@ jobs:
           test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$FRONTEND_CID")" = "true"
           test "$(docker inspect -f '{{.State.Health.Status}}' "$RAG_CID")" = "healthy"
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'RAG_ENABLED=true'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_CATALOG_SYNC_ENABLED=false'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_CATALOG_ENRICHMENT_ENABLED=false'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_BOXOFFICE_SCHEDULER_ENABLED=false'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$RAG_CID" | grep -Fx 'RAG_MAX_WORKER_THREADS=2'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$RAG_CID" | grep -Fx 'MALLOC_ARENA_MAX=2'
           # Load the same SDKs used by Atlas while the API process is already resident.
