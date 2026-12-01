@@ -243,12 +243,19 @@ jobs:
           $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
           $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 120 frontend
           test -z "$($COMPOSE_MICRO ps -q rag)"
-          for service in mysql backend frontend; do
-            CONTAINER_ID="$($COMPOSE_MICRO ps -q "$service")"
-            test -n "$CONTAINER_ID"
-            MEMORY_LIMIT="$(docker inspect -f '{{.HostConfig.Memory}}' "$CONTAINER_ID")"
-            test "$MEMORY_LIMIT" -gt 0
-          done
+          MYSQL_CID="$($COMPOSE_MICRO ps -q mysql)"
+          BACKEND_CID="$($COMPOSE_MICRO ps -q backend)"
+          FRONTEND_CID="$($COMPOSE_MICRO ps -q frontend)"
+          test -n "$MYSQL_CID" && test -n "$BACKEND_CID" && test -n "$FRONTEND_CID"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$MYSQL_CID")" = "268435456"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$BACKEND_CID")" = "469762048"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$FRONTEND_CID")" = "50331648"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$MYSQL_CID")" = "402653184"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$BACKEND_CID")" = "671088640"
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$BACKEND_CID")" = "true"
+          test "$(docker inspect -f '{{.Config.User}}' "$BACKEND_CID")" = "10001:10001"
+          test "$(docker exec "$FRONTEND_CID" id -u)" = "101"
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$FRONTEND_CID")" = "true"
           curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
           LOGIN_ID="micro${GITHUB_RUN_ID}"
           curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/signup \
