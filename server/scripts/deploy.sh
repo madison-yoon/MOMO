@@ -111,6 +111,16 @@ if ! dc pull; then
   exit 1
 fi
 
+# Start the persistent database first and refuse to deploy the app onto an empty schema.
+if ! dc up -d --wait --wait-timeout 180 mysql; then
+  echo "MySQL이 healthy 상태가 아닙니다. 백엔드 배포를 중단합니다." >&2
+  exit 1
+fi
+if ! dc exec -T mysql sh -c 'tables=$(mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -Nse "SHOW TABLES" 2>/dev/null | wc -l); test "$tables" -gt 0'; then
+  echo "운영 DB에 테이블이 없습니다. 기존 DB 덤프를 복원하거나 스키마 마이그레이션을 완료한 뒤 다시 배포하세요." >&2
+  exit 1
+fi
+
 if ! dc up -d --wait --wait-timeout 300; then
   echo "서비스 healthcheck 실패." >&2
   restore_last_good || true
