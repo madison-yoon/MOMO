@@ -4,11 +4,25 @@
 
 - AWS 리전: 서울(ap-northeast-2)
 - OS: Ubuntu Server 24.04 LTS, x86_64
-- 권장 시작 사양: t3.medium(2 vCPU / 4 GiB RAM), gp3 30 GiB
+- EC2 선택: 계정의 Free Tier 자격에 따라 t3.micro(2 vCPU / 1 GiB) 또는 t3.small(2 vCPU / 2 GiB), gp3 30 GiB
+- 저사양 micro 모드는 Spring Boot·MySQL·비루트 Nginx만 실행하고 RAG 컨테이너는 비활성화한다.
+- standard 모드는 2 GiB 이상 메모리를 전제로 하며 필요할 때 FastAPI RAG를 추가로 실행한다.
 - 외부 공개: Nginx 컨테이너만 호스트 TCP 80을 공개 (HTTPS 사용 시 443 추가)
-- 컨테이너: 비루트 Nginx/React, Spring Boot, FastAPI RAG, MySQL 8.4
 - 데이터: MySQL, 포스터, 채팅 이미지를 각각 Docker named volume에 보존
 - 도메인이 준비되기 전에는 공인 IPv4 + HTTP를 사용한다. 도메인 연결 전에는 HTTPS와 소셜 OAuth 운영 콜백을 완료할 수 없다.
+
+### Free Tier와 메모리 적합성
+
+AWS Free Tier의 EC2 자격은 계정 생성 시점과 계정 플랜에 따라 달라진다. 2025-07-15 이전 생성 계정은 기존 12개월 혜택(t2.micro/t3.micro) 기준이며, 그 이후 신규 계정은 6개월 Free Plan/크레딧과 함께 t3.small 등 추가 인스턴스가 eligible로 표시될 수 있다. 이미 보유한 계정이라는 사실만으로 현재 t3.small 또는 t3.micro 사용료가 면제된다고 판단할 수 없다. 실제 계정의 Free Tier 사용량 화면과 EC2 생성 화면에서 Free tier eligible 표시를 확인한다.
+
+| 프로파일 | 인스턴스 메모리 | Compose | RAG | 용도 |
+|---|---:|---|---|---|
+| micro | 1 GiB급 | docker-compose.micro.yml 적용 | 비활성화 | 무료 소형 인스턴스 저동시성 검증/데모 |
+| standard | 최소 2 GiB | 기본 운영 Compose | 선택 활성화 | RAG를 포함한 포트폴리오 전체 기능 |
+
+micro는 서비스 전체 기능을 동일하게 제공하는 프로파일이 아니다. 1 GiB에서는 RAG FastAPI 프로세스를 함께 실행하지 않으며 RAG 질의는 비활성 상태로 남는다. Atlas/OpenAI를 포함한 전체 MOMO 기능을 같은 서버에서 실행하려면 standard 프로파일과 2 GiB 이상 메모리를 확보한다. t3.small이 실제 계정에 Free Tier eligible로 표시되지 않으면 전체 RAG 기능을 무료라고 가정하지 않는다.
+
+t3.micro는 1 GiB이므로 micro 모드에서만 실행한다. 1 GiB Swap은 OOM 위험을 낮추는 비상 버퍼이며 실제 RAM을 대체하지 않는다. Swap 사용률이 지속해서 높으면 서비스 지연·디스크 I/O가 증가하므로 더 큰 인스턴스가 필요하다. T3의 Unlimited 모드는 CPU 크레딧 초과 요금이 발생할 수 있으므로 EC2 생성 시 Credit specification을 확인한다. 계정과 비용 조건을 확인하지 않은 상태에서는 무료라고 단정하지 않는다.
 
 RDS, NAT Gateway, Load Balancer는 초기 구성에서 사용하지 않는다. MySQL은 internal 전용 Docker 네트워크에 두고 MySQL 포트(3306), Spring Boot(8111), RAG(8000)는 호스트 포트로 공개하지 않는다. Backend만 애플리케이션망과 DB망 양쪽에 연결한다.
 
@@ -68,6 +82,20 @@ chmod 600 .env
 - SERVICE_TOKEN: RAG 서비스 간 공유 토큰
 - FIREBASE_CREDENTIALS_HOST_PATH: 서버의 Firebase 서비스 계정 JSON 파일 경로
 
+EC2 메모리 프로파일:
+- 1 GiB급 인스턴스: MOMO_EC2_PROFILE=micro, RAG_ENABLED=false
+- 2 GiB 이상 인스턴스: MOMO_EC2_PROFILE=standard
+- RAG를 실행할 standard 인스턴스: RAG_ENABLED=true. 배포 스크립트가 RAG Compose profile을 자동 활성화한다.
+
+micro 프로파일은 Swap이 최소 512 MiB 이상이어야 배포를 허용한다. 권장값은 1 GiB다. Docker 그룹 권한 적용을 위해 재접속한 뒤 다음을 실행한다.
+
+```bash
+cd /opt/momo
+sudo bash server/scripts/configure-swap.sh
+free -h
+swapon --show
+```
+
 HTTP/IP 초기 운영:
 - WEB_PORT=80
 - MOMO_PUBLIC_URL=http://<EC2_PUBLIC_IPV4>
@@ -90,7 +118,7 @@ sudo rm -f /tmp/firebase-service-account.json
 
 Git에 커밋하거나 채팅에 붙여넣지 않는다.
 
-RAG를 실제 Atlas/OpenAI로 운영하려면 RAG_ENGINE=atlas, RAG_ENABLED=true, OPENAI_API_KEY와 MONGODB_URI를 설정하고 Atlas 벡터 인덱스 및 네트워크 접근을 확인한다. RAG를 아직 구성하지 않았다면 RAG_ENGINE=stub, RAG_ENABLED=false로 배포한다. SERVICE_TOKEN은 stub 모드에서도 Compose 필수값이다.
+RAG를 실제 Atlas/OpenAI로 운영하려면 MOMO_EC2_PROFILE=standard, RAG_ENGINE=atlas, RAG_ENABLED=true, OPENAI_API_KEY, MONGODB_URI를 설정하고 Atlas 벡터 인덱스 및 네트워크 접근을 확인한다. 배포 스크립트는 RAG_ENABLED=true일 때 Compose의 rag 프로파일을 활성화한다. 1 GiB micro 프로파일에서는 RAG 활성화를 거부한다. RAG를 아직 구성하지 않았다면 RAG_ENGINE=stub, RAG_ENABLED=false로 배포한다. SERVICE_TOKEN은 RAG가 비활성화돼 있어도 .env 및 Compose 설정에 값이 있어야 한다.
 
 카카오/네이버/Google OAuth redirect URI는 도메인 및 HTTPS를 설정한 뒤 각 제공자 콘솔과 .env를 동일하게 갱신한다. 공인 IP HTTP 환경에서는 소셜 로그인이 제공자 정책에 의해 거절될 수 있다.
 
