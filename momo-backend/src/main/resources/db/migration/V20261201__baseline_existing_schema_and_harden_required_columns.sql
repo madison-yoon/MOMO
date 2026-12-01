@@ -13,26 +13,28 @@ EXECUTE momo_stmt;
 DEALLOCATE PREPARE momo_stmt;
 
 SET @momo_ddl = (
-  SELECT IF(COUNT(*) = 1
-        AND MAX(column_type) = 'varchar(255)'
+  SELECT CASE
+    WHEN COUNT(*) = 0 THEN
+      'ALTER TABLE users ADD COLUMN provider_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL'
+    WHEN MAX(column_type) = 'varchar(255)'
         AND MAX(is_nullable) = 'YES'
-        AND MAX(collation_name) = 'utf8mb4_bin',
-    'SELECT 1',
-    'ALTER TABLE users MODIFY COLUMN provider_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL')
+        AND MAX(collation_name) = 'utf8mb4_bin' THEN 'SELECT 1'
+    ELSE
+      'ALTER TABLE users MODIFY COLUMN provider_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL'
+  END
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'provider_id'
 );
-SET @momo_ddl = IF(@momo_ddl IS NULL,
-  'ALTER TABLE users ADD COLUMN provider_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL',
-  @momo_ddl);
 PREPARE momo_stmt FROM @momo_ddl;
 EXECUTE momo_stmt;
 DEALLOCATE PREPARE momo_stmt;
 
 SET @momo_ddl = (
-  SELECT IF(COUNT(*) = 1 AND MAX(column_type) = 'varchar(254)' AND MAX(is_nullable) = 'YES',
-    'SELECT 1',
-    'ALTER TABLE users MODIFY COLUMN email VARCHAR(254) NULL')
+  SELECT CASE
+    WHEN COUNT(*) = 0 THEN 'ALTER TABLE users ADD COLUMN email VARCHAR(254) NULL'
+    WHEN MAX(column_type) = 'varchar(254)' AND MAX(is_nullable) = 'YES' THEN 'SELECT 1'
+    ELSE 'ALTER TABLE users MODIFY COLUMN email VARCHAR(254) NULL'
+  END
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'email'
 );
