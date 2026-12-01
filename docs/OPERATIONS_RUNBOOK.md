@@ -1,0 +1,110 @@
+# MOMO 운영 런북
+
+이 문서는 EC2 단일 인스턴스 운영에서 서비스 상태 확인, 배포·롤백, 백업·복구, 장애 대응 순서를 정의한다. 실제 운영에서는 비밀값을 출력하지 않고, 모든 변경은 Git SHA와 실행 결과를 기록한다.
+
+## 1. 기본 운영 원칙
+
+- 공개 진입점은 Nginx의 HTTP 80, 도메인·인증서를 적용한 이후에는 HTTPS 443뿐이다.
+- MySQL 3306, Spring Boot 8111, RAG 8000은 호스트 포트로 공개하지 않는다.
+- DB 변경은 검토된 Flyway 마이그레이션으로만 적용하고 Hibernate는 `validate`로 검증한다.
+- 컨테이너 교체·재시작과 DB/업로드 파일 백업을 구분한다. named volume이 있다고 백업이 완료된 것은 아니다.
+- 운영 DB 또는 파일 볼륨을 삭제하는 `docker compose down -v`는 사용하지 않는다.
+- 배포 SHA, 실패 원인, 실제 복구 결과를 작업 이력에 기록한다.
+
+## 2. 상태 점검
+
+EC2에서 저장소 루트로 이동한다.
+
+```bash
+cd /opt/momo
+docker compose --env-file .env -f docker-compose.deploy.yml ps
+```
+
+개별 서비스 로그는 필요한 범위만 확인한다. 비밀번호·토큰·개인정보가 노출될 수 있으므로 로그를 공유하기 전 반드시 검토한다.
+
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml logs --since=15m --tail=200 backend
+docker compose --env-file .env -f docker-compose.deploy.yml logs --since=15m --tail=100 frontend
+docker compose --env-file .env -f docker-compose.deploy.yml logs --since=15m --tail=100 mysql
+docker compose --env-file .env -f docker-compose.deploy.yml logs --since=15m --tail=100 rag
+```
+
+호스트 자원과 볼륨 사용량을 확인한다.
+
+```bash
+df -h
+free -h
+docker stats --no-stream
+docker system df
+docker volume ls
+```
+
+정리되지 않은 컨테이너·이미지·볼륨을 무조건 prune하지 않는다. 특히 운영 MySQL, 포스터, 채팅 이미지 볼륨은 서비스 데이터다.
+
+## 3. 배포
+
+1. PR의 단위 테스트, MySQL 통합 테스트, 브라우저 E2E, CodeQL 검증을 확인한다.
+2. 검증된 main 커밋의 40자리 SHA를 확인한다.
+3. 서버의 Firebase 자격 증명 파일과 `.env`가 준비되어 있는지 확인한다.
+4. 다음 명령으로 배포한다.
+
+```bash
+bash server/scripts/deploy.sh <40자리-main-commit-sha>
+```
+
+배포 스크립트는 이미지 pull, MySQL baseline preflight, Flyway, Hibernate validate, DB schema preflight, 서비스 healthcheck, Nginx/API smoke test 순으로 실행한다. 성공 SHA는 `server/.deploy-state`에 권한 0600으로 기록한다.
+
+## 4. 배포 실패와 애플리케이션 롤백
+
+- 이미지 pull 또는 Compose 사전검사가 실패하면 기존 컨테이너는 변경하지 않는다.
+- 새 backend가 healthcheck를 통과하지 못하면 직전 성공 SHA를 재기동한다.
+- 최초 배포라 직전 성공 SHA가 없으면 애플리케이션을 중지하고 named volume은 보존한다.
+- 로그와 Flyway 실행 이력을 확인한다. 실패한 마이그레이션을 수동으로 지우거나 flyway history 행을 임의 수정하지 않는다.
+- DB 스키마가 새 버전과 호환되지 않으면 애플리케이션 rollback만으로 해결된다고 가정하지 않는다. 필요하면 별도 DB restore 절차를 검토한다.
+
+현재 스크립트의 자동 rollback은 이미지/애플리케이션 버전을 이전 SHA로 복구하는 기능이다. 모든 DB 변경을 역방향으로 되돌리는 자동 down-migration 기능은 제공하지 않는다. 운영 마이그레이션은 가능한 한 backward-compatible add/change 방식으로 설계하고, 파괴적 변경은 별도 승인·백업·복구 계획을 요구한다.
+
+## 5. 백업과 복구
+
+백업은 systemd timer를 통해 매일 실행한다. 마지막 실행 상태와 다음 실행 시각을 확인한다.
+
+```bash
+systemctl status momo-backup.timer --no-pager
+systemctl list-timers momo-backup.timer
+journalctl -u momo-backup.service --since today --no-pager
+```
+
+수동 실행:
+
+```bash
+sudo systemctl start momo-backup.service
+sudo systemctl status momo-backup.service --no-pager
+```
+
+복구는 운영 DB 및 파일 볼륨을 백업 시점으로 덮어쓰는 파괴적 작업이다. 세 백업 파일과 SHA-256 manifest를 확인하고, 서비스 중단과 복구 승인 후에만 `server/scripts/restore.sh`를 실행한다. 복구 후 backend readiness, schema checker, frontend smoke test와 실제 로그인·이미지 조회를 확인한다.
+
+백업 성공 로그만으로 복구 가능성이 증명되지는 않는다. 정기적으로 격리된 복구 환경에서 복구 리허설을 수행하고 소요 시간과 누락 데이터를 기록한다.
+
+## 6. DB 마이그레이션
+
+- 기존 DB를 대상으로 baseline을 수행하기 전에 `mysql-baseline-check.sh`가 통과해야 한다.
+- `flyway_schema_history`의 성공 버전과 실제 필수 스키마를 함께 확인한다.
+- 운영 DB에서 `SPRING_JPA_HIBERNATE_DDL_AUTO=update/create`를 사용하지 않는다.
+- 신규 마이그레이션은 버전 번호, 변경 목적, 기존 데이터 영향, 잠금·실행 시간, 실패 후 재시도 가능성, 롤백/복구 계획을 PR에 기재한다.
+- DDL은 MySQL 8.4 기준으로 별도 Compose 통합 테스트를 통과시킨다. H2 테스트 성공만으로 MySQL DDL 호환성을 판단하지 않는다.
+
+## 7. 보안 사고·비밀정보 교체
+
+- 비밀값이 로그, PR, 이슈, 빌드 산출물에 노출되면 우선 해당 키/토큰을 폐기·재발급한다. Git에서 문자열만 지우는 것으로 유출 대응을 끝내지 않는다.
+- JWT 서명키 교체는 기존 로그인 세션을 무효화할 수 있으므로 사용자 영향과 배포 시점을 계획한다.
+- Firebase 서비스 계정 키를 교체하면 서버의 읽기 전용 마운트 파일을 안전하게 바꾸고 backend health 및 Firebase 실제 연동을 검증한다.
+- SSH는 개인 공인 IP(/32)만 허용하고 MySQL·backend·RAG 포트를 보안 그룹에 추가하지 않는다.
+- S3 백업 버킷은 Block Public Access를 유지하고, EC2 인스턴스 프로파일에는 지정 백업 prefix의 최소 권한만 부여한다.
+
+## 8. 현재 아키텍처의 의도된 제한
+
+초기 비용을 제한하기 위해 EC2 단일 인스턴스를 사용한다. 따라서 EC2 장애, AZ 장애, 호스트 커널/디스크 장애에 대해 서비스 무중단을 보장하지 않는다. RTO/RPO는 실제 백업 주기와 복구 리허설 결과로 정해야 한다.
+
+WebSocket 접속자 상태와 실시간 브로드캐스트, 메시지 전송 제한 버킷은 애플리케이션 프로세스 범위다. 채팅 본문과 이미지 메타데이터는 MySQL에 영속화하지만, 여러 backend 인스턴스로 수평 확장하려면 Redis Pub/Sub 또는 메시지 브로커 기반의 세션·이벤트 동기화와 분산 rate limiter가 별도 필요하다.
+
+무중단 다중 AZ, 자동 트래픽 우회, RDS 고가용성, 중앙 집중형 로그/메트릭·알림, 자동 키 회전은 초기 단일 EC2 구성에 포함되지 않는다. 서비스 규모와 운영 요구가 생기면 별도 설계·비용 검토 후 추가한다.
