@@ -16,7 +16,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
-import java.nio.file.Files;
 import java.util.Comparator;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
@@ -76,12 +75,12 @@ class ChatWebpValidationTest {
     }
 
     @Test void decodesNormalLossyAndLosslessWebpDespiteMisleadingFileNameAndMime() throws Exception {
-        var storage=service;
         for(String fixture:new String[]{"small_1x1.webp","blue_tile.webp","lossless.transparent.webp","2_webp_ll.webp"}) {
+            long owner = ownerId();
             byte[] data=fixture(fixture);
-            String id=storage.store(new MockMultipartFile("file","renamed.png","image/png",data),ownerId());
-            storage.attachToMessage(id,1L);
-            assertEquals("image/webp",storage.read(id).contentType());
+            String id=service.store(new MockMultipartFile("file","renamed.png","image/png",data),owner);
+            service.attachToMessage(id,owner);
+            assertEquals("image/webp",service.read(id).contentType());
             assertArrayEquals(data,service.read(id).bytes());
             assertTrue(Files.exists(directory.resolve(id+".webp")));
         }
@@ -90,9 +89,9 @@ class ChatWebpValidationTest {
     @Test void pngWithWebpExtensionIsStillServedAsPng() throws Exception {
         var encoded=new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(1,1,BufferedImage.TYPE_INT_RGB),"png",encoded);
-        var service=new ChatImageStorageService(directory.toString());
-        String id=service.store(new MockMultipartFile("file","renamed.webp","image/webp",encoded.toByteArray()),1L);
-        service.attachToMessage(id,1L);
+        long owner = ownerId();
+        String id=service.store(new MockMultipartFile("file","renamed.webp","image/webp",encoded.toByteArray()),owner);
+        service.attachToMessage(id,owner);
         assertEquals("image/png",service.read(id).contentType());
     }
 
@@ -104,9 +103,9 @@ class ChatWebpValidationTest {
     @Test void decodesAllFramesOfNormalAnimationAndRejectsDamagedLaterFrame() throws Exception {
         byte[] frame=firstImageChunk(fixture("small_1x1.webp"));
         byte[] valid=animation(frame,frame);
-        var service=new ChatImageStorageService(directory.toString());
-        String id=service.store(new MockMultipartFile("file","animation.webp","image/webp",valid),1L);
-        service.attachToMessage(id,1L);
+        long owner = ownerId();
+        String id=service.store(new MockMultipartFile("file","animation.webp","image/webp",valid),owner);
+        service.attachToMessage(id,owner);
         assertEquals("image/webp",service.read(id).contentType());
         // 정상 프레임 헤더를 유지해 뒤쪽 압축 데이터를 디코딩해야 손상을 발견하도록 구성한다.
         byte[] broken=chunk("VP8 ",Arrays.copyOfRange(frame,8,18));
