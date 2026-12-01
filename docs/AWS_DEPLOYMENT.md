@@ -105,11 +105,12 @@ GitHub Container Registry 패키지는 저장소 공개 여부와 별개로 비�
 
 운영 DB는 새 MySQL 컨테이너의 momo-mysql-data 볼륨에 저장한다. DB 볼륨은 컨테이너 재생성 후에도 유지되지만, 볼륨은 백업을 대체하지 않는다.
 
-1. 로컬 MySQL에서 momo_db를 일관된 시점으로 덤프한다. 예: mysqldump --single-transaction --routines --triggers --events --hex-blob --default-character-set=utf8mb4 --databases momo_db > momo_db.sql
-2. momo_db.sql을 SSH/SCP로 EC2에 전송한다.
-3. EC2에서 .env를 완성한 후 MySQL 서비스만 먼저 시작한다: docker compose --env-file .env -f docker-compose.deploy.yml up -d mysql
-4. DB가 healthy인지 확인하고 SQL 덤프를 root 계정으로 가져온다: docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < momo_db.sql
-5. import가 끝나면 테이블과 주요 레코드 수를 확인한다. 기존 데이터가 필요 없고 신규 DB로 시작하는 경우에도 스키마 생성/검증 절차를 먼저 확정해야 한다.
+1. 로컬 MySQL에서 현재 서비스가 사용하는 momo_db를 선택하고 다음 수동 스키마 변경이 적용됐는지 확인한다. users.provider, users.provider_id, reviews.index_status, reviews.index_error, reviews.indexed_at, movies.row_version. 이 컬럼들은 각각 OAuth, RAG 색인 상태, 영화 동시성 제어에 필요하다. 관련 SQL은 momo-backend/docs/sql 및 docs/sql에 있으며 운영 DB에서 무조건 재실행하지 않는다.
+2. 로컬 MySQL에서 momo_db를 일관된 시점으로 덤프한다. 예: mysqldump --single-transaction --routines --triggers --events --hex-blob --default-character-set=utf8mb4 --databases momo_db > momo_db.sql
+3. momo_db.sql을 SSH/SCP로 EC2에 전송한다.
+4. EC2에서 .env를 완성한 후 MySQL 서비스만 먼저 시작한다: docker compose --env-file .env -f docker-compose.deploy.yml up -d mysql
+5. DB가 healthy인지 확인하고 SQL 덤프를 root 계정으로 가져온다: docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < momo_db.sql
+6. import가 끝나면 테이블과 주요 레코드 수를 확인한다. 기존 데이터가 필요 없고 신규 DB로 시작하는 경우에도 스키마 생성/검증 절차를 먼저 확정해야 한다.
 
 운영 compose의 기본 ddl-auto는 validate다. Hibernate가 기존 엔티티와 DB 스키마의 일치 여부를 확인하지만 DDL을 변경하지 않는다. 기존 DB 스키마를 가져오지 않은 빈 DB에 앱을 시작하면 validate 단계에서 실패한다. 데이터베이스를 import하지 않고 새로 시작할 경우, 별도 스키마 생성/마이그레이션을 먼저 마련한다. Hibernate update를 운영에서 무검토로 켜는 방식은 사용하지 않는다.
 
