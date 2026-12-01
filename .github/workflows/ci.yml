@@ -86,6 +86,14 @@ jobs:
     name: Docker Image Build Check
     needs: [backend, python-rag, frontend]
     runs-on: ubuntu-latest
+    env:
+      DOCKER_DB_URL: jdbc:mysql://127.0.0.1:3306/momo_ci?serverTimezone=Asia/Seoul
+      DB_USERNAME: ci
+      DB_PASSWORD: ci-password
+      MYSQL_ROOT_PASSWORD: ci-root-password
+      JWT_SECRET: Y2ktb25seS1qdW1teS1qd3Qtc2VjcmV0LTMyLWJ5dGVzISE=
+      SERVICE_TOKEN: ci-service-token
+      FIREBASE_CREDENTIALS_HOST_PATH: /tmp/firebase-ci.json
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -94,14 +102,6 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Validate Compose configuration
-        env:
-          DOCKER_DB_URL: jdbc:mysql://127.0.0.1:3306/momo_ci?serverTimezone=Asia/Seoul
-          DB_USERNAME: ci
-          DB_PASSWORD: ci-password
-          MYSQL_ROOT_PASSWORD: ci-root-password
-          JWT_SECRET: Y2ktb25seS1qdW1teS1qd3Qtc2VjcmV0LTMyLWJ5dGVzISE=
-          SERVICE_TOKEN: ci-service-token
-          FIREBASE_CREDENTIALS_HOST_PATH: /tmp/firebase-ci.json
         run: |
           cp .env.example .env
           docker compose --env-file .env config --quiet
