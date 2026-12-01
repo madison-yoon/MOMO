@@ -30,7 +30,11 @@ Spring Boot는 프로젝트 루트 또는 `momo-backend` 작업 디렉터리에�
 
 루트 `.env.example`의 기본값은 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`다. Hibernate가 엔티티와 기존 DB 스키마의 일치 여부만 확인하며 DDL을 변경하지 않는다. 로컬 개발에서 스키마 자동 변경이 꼭 필요하면 격리된 개발 DB에서만 `update`를 명시적으로 사용한다. 운영 Compose는 `validate`를 기본으로 하며, OAuth·RAG·영화 버전 관련 수동 SQL은 백업과 대상 확인 후 별도로 적용한다. CI 테스트는 격리된 DB에서 실행한다.
 
-기존 운영 DB로 첫 연결할 때는 기존 DB 주소와 계정, JWT 서명키를 그대로 사용한다. 데이터 초기화, DB 볼륨 교체, `docker compose down -v`를 실행하지 않는다.
+운영 Compose는 기존 EC2 호스트 MySQL이나 외부 MySQL에 직접 연결하지 않고, 별도 MySQL 8.4 컨테이너와 `momo-mysql-data` 영속 볼륨을 사용한다. 기존 로컬 `momo_db`를 운영에 가져갈 때는 백업 덤프를 새 MySQL 컨테이너에 복원한다. 운영 데이터 이전 전에 DB 주소·계정뿐 아니라 수동 SQL 마이그레이션 적용 여부를 확인한다.
+
+운영 배포 스크립트는 MySQL이 healthy인지만 확인하지 않는다. OAuth 식별 컬럼·고유 인덱스, RAG 리뷰 색인 컬럼, 영화 row_version까지 필수 스키마를 검사하고 불일치하면 애플리케이션 배포를 중단한다. 운영에서는 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`만 허용한다.
+
+운영 데이터가 있는 환경에서 `docker compose down -v`를 실행하지 않는다. 이 명령은 MySQL과 파일 영속 볼륨을 삭제한다.
 
 운영 배포 및 DB 이전 절차는 [AWS EC2 배포 가이드](AWS_DEPLOYMENT.md)를 따른다.
 
