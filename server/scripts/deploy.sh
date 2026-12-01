@@ -34,6 +34,13 @@ RAG_ENABLED="$(read_env RAG_ENABLED)"
 RAG_ENABLED="${RAG_ENABLED:-false}"
 FIREBASE_HOST_PATH="$(read_env FIREBASE_CREDENTIALS_HOST_PATH)"
 
+case "$RAG_ENABLED" in
+  true|false) ;;
+  *)
+    echo "RAG_ENABLED는 true 또는 false만 허용합니다." >&2
+    exit 1
+    ;;
+esac
 case "$EC2_PROFILE" in
   micro|standard) ;;
   *)
