@@ -198,8 +198,16 @@ if [[ "$EC2_PROFILE" == "micro" ]]; then
     echo "micro 프로파일은 최소 800 MiB RAM이 필요합니다." >&2
     exit 1
   fi
-  if (( SWAP_TOTAL_KB < 524288 )); then
-    echo "micro 프로파일은 512 MiB 이상의 Swap이 필요합니다. server/scripts/configure-swap.sh를 먼저 실행하세요." >&2
+  REQUIRED_SWAP_KB=524288
+  if [[ "$RAG_ENABLED" == "true" ]]; then
+    REQUIRED_SWAP_KB=1048576
+  fi
+  if (( SWAP_TOTAL_KB < REQUIRED_SWAP_KB )); then
+    if [[ "$RAG_ENABLED" == "true" ]]; then
+      echo "t3.micro에서 RAG를 활성화하려면 1 GiB 이상의 활성 Swap이 필요합니다. server/scripts/configure-swap.sh를 먼저 실행하세요." >&2
+    else
+      echo "micro 프로파일은 512 MiB 이상의 Swap이 필요합니다. server/scripts/configure-swap.sh를 먼저 실행하세요." >&2
+    fi
     exit 1
   fi
 fi
