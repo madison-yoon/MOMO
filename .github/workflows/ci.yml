@@ -307,6 +307,35 @@ jobs:
           printf '%s' "$INDEX_RESPONSE" | jq -e '.review_id == 987650 and .chunks > 0'
           QUERY_RESPONSE="$(printf '%s' '{"question":"memory bounded RAG service","review_ids":[987650],"top_k":3}' | $COMPOSE_MICRO exec -T backend sh -c 'curl --fail --silent --show-error -X POST http://rag:8000/query -H "X-Service-Token: $RAG_SERVICE_TOKEN" -H "Content-Type: application/json" -d @-')"
           printf '%s' "$QUERY_RESPONSE" | jq -e '.abstained == false and (.sources | length) > 0'
+          # More callers than the two configured RAG worker threads: queueing must remain healthy.
+          $COMPOSE_MICRO exec -T rag python - <<'PY'
+          import concurrent.futures
+          import json
+          import os
+          import urllib.request
+
+          token = os.environ["SERVICE_TOKEN"]
+          payload = json.dumps({
+              "question": "memory bounded RAG service",
+              "review_ids": [987650],
+              "top_k": 3,
+          }).encode()
+
+          def query(_):
+              request = urllib.request.Request(
+                  "http://127.0.0.1:8000/query",
+                  data=payload,
+                  headers={"X-Service-Token": token, "Content-Type": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  result = json.load(response)
+              assert result["abstained"] is False and result["sources"]
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(query, range(8)))
+          print("Eight concurrent RAG queries passed with a two-thread server limit")
+          PY
           DELETE_RESPONSE="$($COMPOSE_MICRO exec -T backend sh -c 'curl --fail --silent --show-error -X DELETE http://rag:8000/index/987650 -H "X-Service-Token: $RAG_SERVICE_TOKEN"')"
           printf '%s' "$DELETE_RESPONSE" | jq -e '.review_id == 987650'
           curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
