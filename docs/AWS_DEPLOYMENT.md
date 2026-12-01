@@ -74,7 +74,7 @@ HTTP/IP 초기 운영:
 - MOMO_CORS_ALLOWED_ORIGINS=http://<EC2_PUBLIC_IPV4>
 - MOMO_HTTPS_ENABLED=false
 - NGINX_CONFIG_FILE=./nginx/default.conf
-- SPRING_JPA_HIBERNATE_DDL_AUTO=none
+- SPRING_JPA_HIBERNATE_DDL_AUTO=validate
 - FIREBASE_CREDENTIALS_HOST_PATH=./momo-backend/config/firebase-service-account.json
 
 Firebase JSON 파일은 위 경로에 서버에서 직접 안전하게 복사한다. Git에 커밋하거나 채팅에 붙여넣지 않는다.
@@ -103,7 +103,7 @@ GitHub Container Registry 패키지는 저장소 공개 여부와 별개로 비�
 4. DB가 healthy인지 확인하고 SQL 덤프를 root 계정으로 가져온다: docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < momo_db.sql
 5. import가 끝나면 테이블과 주요 레코드 수를 확인한다. 기존 데이터가 필요 없고 신규 DB로 시작하는 경우에도 스키마 생성/검증 절차를 먼저 확정해야 한다.
 
-운영 compose의 기본 ddl-auto는 none이다. 기존 DB 스키마를 가져오지 않은 빈 DB에 바로 앱을 시작하면 정상 서비스가 보장되지 않는다. 데이터베이스를 import하지 않고 새로 시작할 경우, 별도 스키마 생성/마이그레이션을 먼저 마련한다. Hibernate update를 운영에서 무검토로 켜는 방식은 사용하지 않는다.
+운영 compose의 기본 ddl-auto는 validate다. Hibernate가 기존 엔티티와 DB 스키마의 일치 여부를 확인하지만 DDL을 변경하지 않는다. 기존 DB 스키마를 가져오지 않은 빈 DB에 앱을 시작하면 validate 단계에서 실패한다. 데이터베이스를 import하지 않고 새로 시작할 경우, 별도 스키마 생성/마이그레이션을 먼저 마련한다. Hibernate update를 운영에서 무검토로 켜는 방식은 사용하지 않는다.
 
 ## 7. 배포 및 검증
 
