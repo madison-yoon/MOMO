@@ -158,7 +158,7 @@ jobs:
       - name: Verify Nginx WebSocket upgrade
         run: |
           set +e
-          HEADERS="$(curl --http1.1 --max-time 2 --silent --show-error --include --output /dev/null \
+          HEADERS="$(curl --http1.1 --max-time 2 --silent --show-error --dump-header - --output /dev/null \
             -H 'Connection: Upgrade' \
             -H 'Upgrade: websocket' \
             -H 'Sec-WebSocket-Version: 13' \
