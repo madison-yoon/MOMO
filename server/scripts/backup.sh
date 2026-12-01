@@ -40,6 +40,14 @@ dc() {
   docker compose --project-directory "$APP_DIR" --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
 }
 
+# Prevent backups from racing a deployment or rollback.
+LOCK_FILE="$SCRIPT_DIR/.deploy.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "배포 또는 다른 백업 작업이 실행 중입니다." >&2
+  exit 1
+fi
+
 if ! docker info >/dev/null 2>&1; then
   echo "Docker daemon에 접근할 수 없습니다." >&2
   exit 1
@@ -70,12 +78,50 @@ fi
 TEMP_DB="$DB_ARCHIVE.tmp"
 TEMP_POSTERS="$POSTER_ARCHIVE.tmp"
 TEMP_CHAT="$CHAT_ARCHIVE.tmp"
+BACKEND_WAS_RUNNING=0
+FRONTEND_WAS_RUNNING=0
+APPLICATION_STOPPED=0
+
+restore_application() {
+  local failed=0
+  if [[ "$BACKEND_WAS_RUNNING" == "1" ]]; then
+    dc up -d --wait --wait-timeout 300 backend || failed=1
+  fi
+  if [[ "$FRONTEND_WAS_RUNNING" == "1" ]]; then
+    dc up -d --wait --wait-timeout 120 frontend || failed=1
+  fi
+  APPLICATION_STOPPED=0
+  if [[ "$failed" == "1" ]]; then
+    echo "백업 종료 후 애플리케이션 자동 복구에 실패했습니다. docker compose ps와 로그를 확인하세요." >&2
+    return 1
+  fi
+}
+
 cleanup() {
+  local exit_code=$?
+  trap - EXIT INT TERM
+  if [[ "$APPLICATION_STOPPED" == "1" ]]; then
+    restore_application || exit_code=1
+  fi
   rm -f "$TEMP_DB" "$TEMP_POSTERS" "$TEMP_CHAT"
+  exit "$exit_code"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-echo "MySQL 논리 백업 시작"
+BACKEND_WAS_RUNNING="$(dc ps --status running -q backend | grep -q . && echo 1 || echo 0)"
+FRONTEND_WAS_RUNNING="$(dc ps --status running -q frontend | grep -q . && echo 1 || echo 0)"
+if [[ "$BACKEND_WAS_RUNNING" != "1" || "$FRONTEND_WAS_RUNNING" != "1" ]]; then
+  echo "일관된 백업을 위해 backend와 frontend가 모두 실행 중이어야 합니다." >&2
+  exit 1
+fi
+
+# Stop write traffic so the DB dump and uploaded-file archives represent one consistent point in time.
+dc stop frontend backend
+APPLICATION_STOPPED=1
+
+echo "MySQL 및 파일 볼륨의 일관된 시점 백업 시작"
 if ! dc exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqldump -uroot --single-transaction --routines --triggers --events --hex-blob --default-character-set=utf8mb4 --databases "$MYSQL_DATABASE"' | gzip -9 > "$TEMP_DB"; then
   echo "MySQL 덤프 실패" >&2
   exit 1
@@ -95,6 +141,9 @@ mv "$TEMP_CHAT" "$CHAT_ARCHIVE"
   cd "$BACKUP_DIR"
   sha256sum "$(basename "$DB_ARCHIVE")" "$(basename "$POSTER_ARCHIVE")" "$(basename "$CHAT_ARCHIVE")" > "momo-checksums-$TIMESTAMP.sha256"
 )
+
+# Restore service availability as soon as the local consistent backup is complete.
+restore_application
 
 if [[ -n "$S3_URI" ]]; then
   if ! command -v aws >/dev/null 2>&1; then
