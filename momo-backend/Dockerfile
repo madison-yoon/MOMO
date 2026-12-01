@@ -1,5 +1,5 @@
 # Java 21 / Spring Boot 실행 이미지
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 
 COPY gradlew settings.gradle build.gradle ./
@@ -14,7 +14,7 @@ RUN ./gradlew --no-daemon bootJar -x test \
     && test -n "$JAR_FILE" \
     && cp "$JAR_FILE" /workspace/image/app.jar
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
