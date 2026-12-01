@@ -246,7 +246,7 @@ jobs:
             if [[ -n "$BACKEND_CID" ]]; then
               echo "Micro backend container state:"
               docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' "$BACKEND_CID"
-              docker inspect -f '{{range .State.Health.Log}}exit={{.ExitCode}} output={{.Output}}{{"\\n"}}{{end}}' "$BACKEND_CID"
+              docker inspect -f '{{range .State.Health.Log}}exit={{.ExitCode}} output={{.Output}}{{"\n"}}{{end}}' "$BACKEND_CID"
             fi
             echo "Micro backend/RAG/MySQL logs:"
             $COMPOSE_MICRO logs --no-color --tail=250 backend rag mysql || true
@@ -305,7 +305,7 @@ jobs:
           jq -e '.accessToken | strings | length > 30' /tmp/micro-login-after-recreate.json
       - name: Clean up micro profile
         if: always()
-        run: docker compose -p momo-micro --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml down -v --remove-orphans
+        run: docker compose -p momo-micro --profile rag --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml down -v --remove-orphans
 
       - name: Build production Docker images independently
         uses: docker/build-push-action@v7.4.0
