@@ -74,6 +74,8 @@ services:
       # Production: schema changes must be applied through an explicit migration.
       SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-validate}
       SPRING_JPA_SHOW_SQL: ${SPRING_JPA_SHOW_SQL:-false}
+      SPRINGDOC_API_DOCS_ENABLED: ${SPRINGDOC_API_DOCS_ENABLED:-false}
+      SPRINGDOC_SWAGGER_UI_ENABLED: ${SPRINGDOC_SWAGGER_UI_ENABLED:-false}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env}
       JWT_ACCESS_EXP_MS: ${JWT_ACCESS_EXP_MS:-1800000}
       JWT_REFRESH_EXP_MS: ${JWT_REFRESH_EXP_MS:-604800000}
