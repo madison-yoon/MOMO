@@ -204,6 +204,25 @@ bash server/scripts/deploy.sh <40자리-main-commit-sha>
   systemctl list-timers momo-backup.timer
   ```
 - 최초 백업 이후에는 별도 복구 환경에서 DB와 파일 아카이브를 실제로 복원하는 리허설을 수행한다. 체크섬 검증만으로 복구 가능성이 증명되지는 않는다.
+
+수동 백업은 다음 명령으로 실행하고, 상태·타이머를 확인한다.
+
+```bash
+sudo systemctl start momo-backup.service
+sudo systemctl status momo-backup.service --no-pager
+systemctl list-timers momo-backup.timer
+```
+
+복구는 기존 운영 DB와 업로드 파일을 백업 시점으로 덮어쓴다. 서비스 중단과 데이터 손실 영향을 검토한 뒤, DB·포스터·채팅 이미지 세 파일이 같은 타임스탬프이고 SHA-256 검증이 통과한 경우에만 실행한다.
+
+```bash
+sudo MOMO_RESTORE_CONFIRM=YES bash /opt/momo/server/scripts/restore.sh \
+  /opt/momo/backups/momo-db-<timestamp>.sql.gz \
+  /opt/momo/backups/momo-posters-<timestamp>.tar.gz \
+  /opt/momo/backups/momo-chat-images-<timestamp>.tar.gz
+```
+
+복구 스크립트는 frontend/backend를 중지하고 MySQL과 두 named volume을 복원한 뒤, backend의 Flyway·Hibernate 검증과 MySQL 필수 스키마 검사를 통과해야 frontend를 다시 노출한다. 복구 도중 오류가 발생하면 frontend/backend를 중지 상태로 두므로 로그와 DB 상태를 확인한 후 수동으로 재개한다.
 - docker compose down -v는 DB와 파일 볼륨을 삭제하므로 운영에서 실행하지 않는다.
 - EC2 한 대 구성은 단일 장애 지점이다. 중요한 데이터가 생기면 별도 백업 및 복구 리허설을 먼저 수행한다.
 - 도메인 연결 후 A 레코드를 EC2 공인 IP에 연결하고 80/443을 설정한 뒤 HTTPS 구성을 적용한다.
