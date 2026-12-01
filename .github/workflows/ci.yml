@@ -132,6 +132,11 @@ jobs:
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot -e "CREATE DATABASE momo_schema_check CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"'
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot momo_schema_check' < server/scripts/mysql-schema-fixture.sql
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_ROOT_PASSWORD" MYSQL_DATABASE=momo_schema_check; sh /usr/local/bin/mysql-schema-check.sh'
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot -e "CREATE DATABASE momo_schema_invalid; CREATE TABLE momo_schema_invalid.users (id BIGINT NOT NULL PRIMARY KEY)"'
+          if docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_ROOT_PASSWORD" MYSQL_DATABASE=momo_schema_invalid; sh /usr/local/bin/mysql-schema-check.sh'; then
+            echo "Schema preflight가 잘못된 DB를 통과시켰습니다." >&2
+            exit 1
+          fi
 
       - name: Verify RAG health, Nginx REST routing, signup, and login
         id: app-smoke
