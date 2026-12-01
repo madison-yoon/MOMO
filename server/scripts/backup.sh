@@ -35,7 +35,18 @@ DB_ARCHIVE="$BACKUP_DIR/momo-db-$TIMESTAMP.sql.gz"
 POSTER_ARCHIVE="$BACKUP_DIR/momo-posters-$TIMESTAMP.tar.gz"
 CHAT_ARCHIVE="$BACKUP_DIR/momo-chat-images-$TIMESTAMP.tar.gz"
 
+EC2_PROFILE="$(read_env MOMO_EC2_PROFILE)"
+EC2_PROFILE="${EC2_PROFILE:-micro}"
+RAG_ENABLED="$(read_env RAG_ENABLED)"
+RAG_ENABLED="${RAG_ENABLED:-false}"
+
 compose_files=(-f "$APP_DIR/docker-compose.deploy.yml")
+if [[ "$EC2_PROFILE" == "micro" ]]; then
+  compose_files+=(-f "$APP_DIR/docker-compose.micro.yml")
+fi
+if [[ "$RAG_ENABLED" == "true" ]]; then
+  export COMPOSE_PROFILES=rag
+fi
 dc() {
   docker compose --project-directory "$APP_DIR" --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
 }
