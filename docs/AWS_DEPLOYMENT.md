@@ -111,8 +111,17 @@ GitHub Container Registry 패키지는 저장소 공개 여부와 별개로 비�
 4. EC2에서 .env를 완성한 후 MySQL 서비스만 먼저 시작한다: docker compose --env-file .env -f docker-compose.deploy.yml up -d mysql
 5. DB가 healthy인지 확인하고 SQL 덤프를 root 계정으로 가져온다: docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < momo_db.sql
 6. import가 끝나면 테이블과 주요 레코드 수를 확인한다. 기존 데이터가 필요 없고 신규 DB로 시작하는 경우에도 스키마 생성/검증 절차를 먼저 확정해야 한다.
+7. 애플리케이션을 올리기 전에 전용 DB 계정으로 필수 스키마 검사를 실행한다.
 
-운영 compose의 기본 ddl-auto는 validate다. Hibernate가 기존 엔티티와 DB 스키마의 일치 여부를 확인하지만 DDL을 변경하지 않는다. 기존 DB 스키마를 가져오지 않은 빈 DB에 앱을 시작하면 validate 단계에서 실패한다. 데이터베이스를 import하지 않고 새로 시작할 경우, 별도 스키마 생성/마이그레이션을 먼저 마련한다. Hibernate update를 운영에서 무검토로 켜는 방식은 사용하지 않는다.
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
+```
+
+검사 스크립트는 users.provider/provider_id/email 자료형과 NULL 조건, OAuth 고유 인덱스, reviews의 RAG 상태 컬럼 3개, movies.row_version의 자료형·기본값을 확인한다. 하나라도 불일치하면 백엔드 배포를 중단한다. 관련 SQL은 자동 실행하지 않으며, 검사 실패 시 해당 SQL의 적용 여부를 백업과 대상 DB 확인 후 판단한다.
+
+운영 Compose는 새 MySQL 8.4 컨테이너와 momo-mysql-data 영속 볼륨을 사용한다. EC2 호스트나 기존 외부 MySQL을 직접 참조하지 않는다. 기존 DB를 사용하려면 위 절차대로 새 컨테이너에 덤프를 복원한다.
+
+운영 compose의 기본 ddl-auto는 validate이며 배포 스크립트가 다른 값으로 덮어쓰는 설정을 거부한다. Hibernate가 기존 엔티티와 DB 스키마의 일치 여부를 확인하지만 DDL을 변경하지 않는다. 기존 DB 스키마를 가져오지 않은 빈 DB에 앱을 시작하면 검사 단계에서 중단된다. Hibernate update를 운영에서 무검토로 켜는 방식은 사용하지 않는다.
 
 ## 7. 배포 및 검증
 
