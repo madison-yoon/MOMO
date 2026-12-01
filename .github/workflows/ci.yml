@@ -98,6 +98,7 @@ jobs:
           DOCKER_DB_URL: jdbc:mysql://127.0.0.1:3306/momo_ci?serverTimezone=Asia/Seoul
           DB_USERNAME: ci
           DB_PASSWORD: ci-password
+          MYSQL_ROOT_PASSWORD: ci-root-password
           JWT_SECRET: Y2ktb25seS1qdW1teS1qd3Qtc2VjcmV0LTMyLWJ5dGVzISE=
           SERVICE_TOKEN: ci-service-token
           FIREBASE_CREDENTIALS_HOST_PATH: /tmp/firebase-ci.json
