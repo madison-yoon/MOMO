@@ -51,7 +51,7 @@ jobs:
         run: |
           MYSQL_CONTAINER="$(docker ps -q --filter 'ancestor=mysql:8.4' | head -n1)"
           test -n "$MYSQL_CONTAINER"
-          docker exec -i "$MYSQL_CONTAINER" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot momo_db' < server/scripts/mysql-baseline-fixture.sql
+          docker exec -e MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD" -i "$MYSQL_CONTAINER" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot momo_db' < server/scripts/mysql-baseline-fixture.sql
           docker cp server/scripts/mysql-baseline-check.sh "$MYSQL_CONTAINER:/tmp/mysql-baseline-check.sh"
           docker exec -e MYSQL_USER=root -e MYSQL_PASSWORD=momo-e2e-password -e MYSQL_DATABASE=momo_db "$MYSQL_CONTAINER" sh /tmp/mysql-baseline-check.sh
 
