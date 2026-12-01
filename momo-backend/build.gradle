@@ -51,6 +51,10 @@ dependencies {
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
 
+    // 버전 기반 DB 마이그레이션. MySQL 8.x 전용 엔진 모듈을 명시적으로 포함한다.
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
+
     // 운영 데이터베이스
     runtimeOnly 'com.mysql:mysql-connector-j'
 
