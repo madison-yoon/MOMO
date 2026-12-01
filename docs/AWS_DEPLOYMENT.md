@@ -77,7 +77,15 @@ HTTP/IP 초기 운영:
 - SPRING_JPA_HIBERNATE_DDL_AUTO=validate
 - FIREBASE_CREDENTIALS_HOST_PATH=./momo-backend/config/firebase-service-account.json
 
-Firebase JSON 파일은 위 경로에 서버에서 직접 안전하게 복사한다. Git에 커밋하거나 채팅에 붙여넣지 않는다.
+Firebase JSON 파일은 서버의 임시 경로로 전송한 뒤 컨테이너 실행 사용자(UID 10001)가 읽을 수 있도록 소유권과 권한을 지정한다.
+
+```bash
+sudo mkdir -p /opt/momo/momo-backend/config
+sudo install -o 10001 -g 10001 -m 0400 /tmp/firebase-service-account.json /opt/momo/momo-backend/config/firebase-service-account.json
+sudo rm -f /tmp/firebase-service-account.json
+```
+
+Git에 커밋하거나 채팅에 붙여넣지 않는다.
 
 RAG를 실제 Atlas/OpenAI로 운영하려면 RAG_ENGINE=atlas, RAG_ENABLED=true, OPENAI_API_KEY와 MONGODB_URI를 설정하고 Atlas 벡터 인덱스 및 네트워크 접근을 확인한다. RAG를 아직 구성하지 않았다면 RAG_ENGINE=stub, RAG_ENABLED=false로 배포한다. SERVICE_TOKEN은 stub 모드에서도 Compose 필수값이다.
 
