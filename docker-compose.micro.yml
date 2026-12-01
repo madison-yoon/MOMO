@@ -9,7 +9,7 @@ services:
     mem_limit: 448m
     memswap_limit: 640m
     environment:
-      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx192m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Dfile.encoding=UTF-8"
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx160m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=24m -XX:MaxDirectMemorySize=24m -XX:+UseSerialGC -Dfile.encoding=UTF-8"
       RAG_ENABLED: "false"
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
