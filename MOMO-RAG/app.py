@@ -4,6 +4,7 @@ import secrets
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
 from fastapi.concurrency import run_in_threadpool
+from anyio import to_thread
 from engine import (create_engine, BudgetExceeded, ExternalServiceError,
                     InvalidFingerprint, request_budget)
 from graph import build_graph, run_graph
@@ -19,6 +20,8 @@ async def lifespan(app: FastAPI):
     """프로세스당 하나의 엔진을 생성해 요청 사이의 색인을 공유한다."""
     settings = Settings()
     app.state.settings = settings
+    # FastAPI 기본 스레드풀(최대 40개)을 저메모리 인스턴스에 맞게 제한한다.
+    to_thread.current_default_thread_limiter().total_tokens = settings.rag_max_worker_threads
     app.state.engine = create_engine(settings)
     # 질의 그래프의 의존성·초기화 실패가 기존 색인·삭제 API까지 중단시키지 않게 한다.
     app.state.graph = None
