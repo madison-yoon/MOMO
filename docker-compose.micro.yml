@@ -1,19 +1,47 @@
 services:
   mysql:
-    mem_limit: 256m
-    memswap_limit: 384m
+    mem_limit: 192m
+    memswap_limit: 320m
+    cpus: 0.35
     volumes:
       - ./server/mysql/conf.d/micro.cnf:/etc/mysql/conf.d/99-momo.cnf:ro
 
   backend:
-    mem_limit: 448m
-    memswap_limit: 640m
+    mem_limit: 384m
+    memswap_limit: 512m
+    cpus: 0.75
     environment:
-      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx160m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=24m -XX:MaxDirectMemorySize=24m -XX:+UseSerialGC -Dfile.encoding=UTF-8"
-      RAG_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: "-Xms48m -Xmx144m -XX:MaxMetaspaceSize=120m -XX:ReservedCodeCacheSize=24m -XX:MaxDirectMemorySize=24m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8"
+      RAG_ENABLED: "${RAG_ENABLED:-true}"
+      SERVER_TOMCAT_THREADS_MAX: "32"
+      SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: "2000"
+      MOMO_ASYNC_POSTER_ENSURE_THREADS: "1"
+      MOMO_ASYNC_POSTER_ENSURE_QUEUE_CAPACITY: "50"
+      MOMO_ASYNC_BOXOFFICE_THREADS: "1"
+      MOMO_ASYNC_BOXOFFICE_QUEUE_CAPACITY: "10"
+      MOMO_ASYNC_POSTER_THREADS: "1"
+      MOMO_ASYNC_POSTER_QUEUE_CAPACITY: "25"
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
+      - /tmp:rw,noexec,nosuid,size=48m
+
+  rag:
+    mem_limit: 192m
+    memswap_limit: 320m
+    cpus: 0.35
+    environment:
+      RAG_MAX_WORKER_THREADS: "2"
+      MALLOC_ARENA_MAX: "2"
+      DAILY_EMBEDDING_REQUESTS: "${DAILY_EMBEDDING_REQUESTS:-100}"
+      DAILY_LLM_REQUESTS: "${DAILY_LLM_REQUESTS:-40}"
+      CHUNK_SIZE: "${CHUNK_SIZE:-400}"
+      CHUNK_OVERLAP: "${CHUNK_OVERLAP:-60}"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
 
   frontend:
     mem_limit: 48m
     memswap_limit: 64m
+    cpus: 0.15
