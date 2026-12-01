@@ -26,6 +26,8 @@ MOMO-RAG/.idea/
 /nginx/https.conf
 /server/.deploy-state
 /server/.deploy.lock
+/server/scripts/.deploy-state
+/server/scripts/.deploy.lock
 /server/certbot-webroot/
 
 # Production-only database and persistent-volume backups
