@@ -245,7 +245,7 @@ fi
 # Reconcile the optional RAG container with the target profile. Compose does not
 # automatically stop a service merely because its profile is no longer selected.
 if [[ "$RAG_ENABLED" == "true" ]]; then
-  if ! dc up -d --wait --wait-timeout 120 rag; then
+  if ! dc up -d --wait --wait-timeout 180 rag; then
     echo "RAG 컨테이너가 healthy 상태가 아닙니다. 백엔드 배포를 중단합니다." >&2
     restore_last_good || true
     exit 1
@@ -259,7 +259,7 @@ else
 fi
 
 # Start the persistent database and verify its identity before any migration runs.
-if ! dc up -d --wait --wait-timeout 180 mysql; then
+if ! dc up -d --wait --wait-timeout 300 mysql; then
   echo "MySQL이 healthy 상태가 아닙니다. 이전 성공 버전으로 복구를 시도합니다." >&2
   restore_last_good || true
   exit 1
