@@ -32,6 +32,14 @@ Spring Boot는 프로젝트 루트 또는 `momo-backend` 작업 디렉터리에�
 
 운영 Compose는 기존 EC2 호스트 MySQL이나 외부 MySQL에 직접 연결하지 않고, 별도 MySQL 8.4 컨테이너와 `momo-mysql-data` 영속 볼륨을 사용한다. 기존 로컬 `momo_db`를 운영에 가져갈 때는 백업 덤프를 새 MySQL 컨테이너에 복원한다. 운영 데이터 이전 전에 DB 주소·계정뿐 아니라 수동 SQL 마이그레이션 적용 여부를 확인한다.
 
+운영 컨테이너 보안 경계는 다음과 같다.
+
+- MySQL은 `momo-data` internal 네트워크에만 연결되고 호스트 포트를 공개하지 않는다.
+- Backend는 애플리케이션 네트워크와 DB 전용 네트워크에 모두 연결한다.
+- Frontend와 RAG는 애플리케이션 네트워크만 사용한다.
+- Backend와 RAG는 read-only root filesystem, 제한된 `/tmp`, Linux capability 제거, `no-new-privileges`로 실행한다.
+- Frontend는 UID 101의 unprivileged Nginx로 실행하며 컨테이너 8080 포트만 사용한다. 외부 포트 80/443은 Compose가 연결한다.
+
 운영 배포는 기존 MOMO의 `users`, `reviews`, `movies` 테이블을 먼저 확인한다. 기존 스키마가 확인되면 Flyway가 기준 버전 `20261130`으로 1회 baseline을 기록하고 그 이후 버전 마이그레이션만 적용한다. 빈 DB나 잘못된 DB는 baseline 전에 거부한다. 현재 버전 마이그레이션은 OAuth 식별 컬럼·고유 인덱스, RAG 리뷰 색인 컬럼, 영화 row_version을 보완한다. 마이그레이션 후 별도 사전검사가 전체 필수 컬럼과 제약을 확인하고, Hibernate `validate`가 전체 JPA 매핑을 검증한다. 운영에서 Hibernate `update/create`는 허용하지 않는다.
 
 운영 데이터가 있는 환경에서 `docker compose down -v`를 실행하지 않는다. 이 명령은 MySQL과 파일 영속 볼륨을 삭제한다.
