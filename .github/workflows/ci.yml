@@ -301,9 +301,11 @@ jobs:
           printf '%s' "$DELETE_RESPONSE" | jq -e '.review_id == 987650'
           curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
           LOGIN_ID="micro${GITHUB_RUN_ID}"
-          if ! curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/signup \
+          SIGNUP_PAYLOAD="$(jq -nc --arg loginId "$LOGIN_ID" --arg password "CITestPass1!" --arg nickname "MicroTest" --arg email "$LOGIN_ID@example.test" '{loginId:$loginId,password:$password,nickname:$nickname,email:$email}')"
+          LOGIN_PAYLOAD="$(jq -nc --arg loginId "$LOGIN_ID" --arg password "CITestPass1!" '{loginId:$loginId,password:$password}')"
+          if ! curl --fail --silent --show-error --max-time 30 -X POST http://127.0.0.1:18080/api/auth/signup \
             -H 'Content-Type: application/json' \
-            -d "{\\\"loginId\\\":\\\"$LOGIN_ID\\\",\\\"password\\\":\\\"CITestPass1!\\\",\\\"nickname\\\":\\\"MicroTest\\\",\\\"email\\\":\\\"$LOGIN_ID@example.test\\\"}" \
+            -d "$SIGNUP_PAYLOAD" \
             -o /tmp/micro-signup.json; then
             echo "Micro signup response:"
             cat /tmp/micro-signup.json || true
@@ -314,16 +316,21 @@ jobs:
             $COMPOSE_MICRO logs --no-color --tail=250 backend mysql rag || true
             exit 1
           fi
-          curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/login \
+          if ! curl --fail --silent --show-error --max-time 30 -X POST http://127.0.0.1:18080/api/auth/login \
             -H 'Content-Type: application/json' \
-            -d "{\\"loginId\\":\\"$LOGIN_ID\\",\\"password\\":\\"CITestPass1!\\"}" \
-            -o /tmp/micro-login.json
+            -d "$LOGIN_PAYLOAD" \
+            -o /tmp/micro-login.json; then
+            echo "Micro login response:"
+            cat /tmp/micro-login.json || true
+            $COMPOSE_MICRO logs --no-color --tail=250 backend mysql rag || true
+            exit 1
+          fi
           jq -e '.accessToken | strings | length > 30' /tmp/micro-login.json
-          $COMPOSE_MICRO up -d --force-recreate --wait --wait-timeout 300 backend
-          curl --fail --silent --show-error --retry 8 --retry-delay 2 \
+          $COMPOSE_MICRO up -d --force-recreate --wait --wait-timeout 360 backend
+          curl --fail --silent --show-error --max-time 30 --retry 8 --retry-delay 2 \
             -X POST http://127.0.0.1:18080/api/auth/login \
             -H 'Content-Type: application/json' \
-            -d "{\\"loginId\\":\\"$LOGIN_ID\\",\\"password\\":\\"CITestPass1!\\"}" \
+            -d "$LOGIN_PAYLOAD" \
             -o /tmp/micro-login-after-recreate.json
           jq -e '.accessToken | strings | length > 30' /tmp/micro-login-after-recreate.json
       - name: Clean up micro profile
