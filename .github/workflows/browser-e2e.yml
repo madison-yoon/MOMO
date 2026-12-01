@@ -45,6 +45,16 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Seed the disposable legacy MOMO schema
+        env:
+          MYSQL_ROOT_PASSWORD: momo-e2e-password
+        run: |
+          MYSQL_CONTAINER="$(docker ps -q --filter 'ancestor=mysql:8.4' | head -n1)"
+          test -n "$MYSQL_CONTAINER"
+          docker exec -i "$MYSQL_CONTAINER" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot momo_db' < server/scripts/mysql-baseline-fixture.sql
+          docker cp server/scripts/mysql-baseline-check.sh "$MYSQL_CONTAINER:/tmp/mysql-baseline-check.sh"
+          docker exec -e MYSQL_USER=root -e MYSQL_PASSWORD=momo-e2e-password -e MYSQL_DATABASE=momo_db "$MYSQL_CONTAINER" sh /tmp/mysql-baseline-check.sh
+
       - name: Start Spring Boot against MySQL
         working-directory: momo-backend
         env:
@@ -53,8 +63,10 @@ jobs:
           RAG_ENABLED: "false"
           DB_USERNAME: root
           DB_PASSWORD: momo-e2e-password
-          # Browser E2E uses a disposable MySQL service; create its schema only in this CI profile.
+          # Browser E2E runs against a disposable legacy-shaped MySQL schema.
           SPRING_JPA_HIBERNATE_DDL_AUTO: update
+          SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
+          SPRING_FLYWAY_BASELINE_VERSION: "20261130"
           JWT_SECRET: TW9tb1Rlc3RPbmx5U2VjcmV0S2V5Rm9ySlZUVGVzdHMxMjM0NQ==
           # CI 서버에는 실제 .env를 복사하지 않고, 외부 인증을 하지 않는 테스트용 값만 제공한다.
           KOBIS_API: mock-kobis-api-key
