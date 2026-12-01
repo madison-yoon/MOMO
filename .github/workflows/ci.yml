@@ -239,7 +239,17 @@ jobs:
           $COMPOSE_MICRO up -d --build --wait --wait-timeout 360 mysql
           $COMPOSE_MICRO exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot "$MYSQL_DATABASE"' < server/scripts/mysql-baseline-fixture.sql
           $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
-          $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 300 backend
+          if ! $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 300 backend; then
+            BACKEND_CID="$($COMPOSE_MICRO ps -aq backend | head -n1)"
+            if [[ -n "$BACKEND_CID" ]]; then
+              echo "Micro backend container state:"
+              docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' "$BACKEND_CID"
+              docker inspect -f '{{range .State.Health.Log}}exit={{.ExitCode}} output={{.Output}}{{"\n"}}{{end}}' "$BACKEND_CID"
+            fi
+            echo "Micro backend logs:"
+            $COMPOSE_MICRO logs --no-color --tail=250 backend mysql || true
+            exit 1
+          fi
           $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
           $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 120 frontend
           test -z "$($COMPOSE_MICRO ps -q rag)"
