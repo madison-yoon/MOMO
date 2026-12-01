@@ -28,13 +28,28 @@ read_env() {
 HTTPS_ENABLED="$(read_env MOMO_HTTPS_ENABLED)"
 PUBLIC_URL="$(read_env MOMO_PUBLIC_URL)"
 DOMAIN="$(read_env MOMO_DOMAIN)"
+FIREBASE_HOST_PATH="$(read_env FIREBASE_CREDENTIALS_HOST_PATH)"
+if [[ -z "$FIREBASE_HOST_PATH" ]]; then
+  FIREBASE_HOST_PATH="./config/firebase-service-account.json"
+fi
+if [[ "$FIREBASE_HOST_PATH" != /* ]]; then
+  FIREBASE_HOST_PATH="$APP_DIR/$FIREBASE_HOST_PATH"
+fi
+if [[ ! -f "$FIREBASE_HOST_PATH" ]]; then
+  echo "Firebase 서비스 계정 파일이 없습니다. .env의 FIREBASE_CREDENTIALS_HOST_PATH를 확인하세요." >&2
+  exit 1
+fi
 CURRENT_SHA=""
 if [[ -f "$STATE_FILE" ]]; then
   CURRENT_SHA="$(sed -n 's/^CURRENT_SHA=//p' "$STATE_FILE" | head -n1)"
 fi
 
-if [[ -z "$PUBLIC_URL" ]]; then
-  echo ".env에 MOMO_PUBLIC_URL을 설정해야 합니다." >&2
+if [[ ! "$PUBLIC_URL" =~ ^https?://[^[:space:]]+$ ]]; then
+  echo ".env의 MOMO_PUBLIC_URL에 유효한 http:// 또는 https:// 주소를 설정해야 합니다." >&2
+  exit 1
+fi
+if [[ -n "$CURRENT_SHA" && ! "$CURRENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "배포 상태 파일의 CURRENT_SHA 형식이 올바르지 않습니다." >&2
   exit 1
 fi
 if [[ "$HTTPS_ENABLED" == "true" ]]; then
@@ -69,7 +84,8 @@ export MOMO_RAG_IMAGE="ghcr.io/madison-yoon/momo-rag:$RELEASE_SHA"
 
 restore_last_good() {
   if [[ -z "$CURRENT_SHA" ]]; then
-    echo "이전 성공 배포가 없어 자동 복구할 이미지가 없습니다." >&2
+    echo "이전 성공 배포가 없어 자동 복구할 이미지가 없습니다. 실패한 서비스 컨테이너를 중지합니다." >&2
+    dc down
     return 1
   fi
   echo "이전 성공 버전 $CURRENT_SHA 로 복구합니다."
@@ -79,6 +95,15 @@ restore_last_good() {
   dc pull
   dc up -d --wait --wait-timeout 300
 }
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker daemon에 접근할 수 없습니다. Docker 서비스와 사용자 권한을 확인하세요." >&2
+  exit 1
+fi
+if ! dc config --quiet; then
+  echo "운영 Compose 설정 검증에 실패했습니다. 이미지 배포를 중단합니다." >&2
+  exit 1
+fi
 
 echo "배포 이미지: $RELEASE_SHA"
 if ! dc pull; then
