@@ -140,7 +140,7 @@ services:
       - momo-chat-images:/app/momo-data/chat-images
       - ${FIREBASE_CREDENTIALS_HOST_PATH:-./config/firebase-service-account.json}:/run/secrets/firebase-service-account.json:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8111/api/auth/exists/id/momo-health-check >/dev/null"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8111/actuator/health/readiness >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 18
