@@ -63,9 +63,24 @@ if [[ ! -f "$FIREBASE_HOST_PATH" ]]; then
   exit 1
 fi
 CURRENT_SHA=""
+LAST_GOOD_EC2_PROFILE=""
+LAST_GOOD_RAG_ENABLED=""
+LAST_GOOD_HTTPS_ENABLED=""
+read_state() {
+  local key="$1"
+  grep -m1 "^$key=" "$STATE_FILE" | cut -d= -f2- || true
+}
 if [[ -f "$STATE_FILE" ]]; then
-  CURRENT_SHA="$(sed -n 's/^CURRENT_SHA=//p' "$STATE_FILE" | head -n1)"
+  CURRENT_SHA="$(read_state CURRENT_SHA)"
+  LAST_GOOD_EC2_PROFILE="$(read_state CURRENT_EC2_PROFILE)"
+  LAST_GOOD_RAG_ENABLED="$(read_state CURRENT_RAG_ENABLED)"
+  LAST_GOOD_HTTPS_ENABLED="$(read_state CURRENT_HTTPS_ENABLED)"
 fi
+# Older state files stored only the SHA. Preserve their current deployment mode
+# as the safest available rollback assumption.
+LAST_GOOD_EC2_PROFILE="${LAST_GOOD_EC2_PROFILE:-$EC2_PROFILE}"
+LAST_GOOD_RAG_ENABLED="${LAST_GOOD_RAG_ENABLED:-$RAG_ENABLED}"
+LAST_GOOD_HTTPS_ENABLED="${LAST_GOOD_HTTPS_ENABLED:-$HTTPS_ENABLED}"
 
 if [[ ! "$PUBLIC_URL" =~ ^https?://[^[:space:]]+$ ]]; then
   echo ".env의 MOMO_PUBLIC_URL에 유효한 http:// 또는 https:// 주소를 설정해야 합니다." >&2
@@ -143,7 +158,27 @@ restore_last_good() {
     dc down
     return 1
   fi
-  echo "이전 성공 버전 $CURRENT_SHA 로 복구합니다."
+
+  echo "이전 성공 버전 $CURRENT_SHA 및 리소스 프로파일로 복구합니다."
+  compose_files=(-f "$APP_DIR/docker-compose.deploy.yml")
+  if [[ "$LAST_GOOD_EC2_PROFILE" == "micro" ]]; then
+    compose_files+=(-f "$APP_DIR/docker-compose.micro.yml")
+  fi
+  if [[ "$LAST_GOOD_HTTPS_ENABLED" == "true" ]]; then
+    compose_files+=(-f "$APP_DIR/docker-compose.https.yml")
+  fi
+
+  if [[ "$LAST_GOOD_RAG_ENABLED" == "true" ]]; then
+    export COMPOSE_PROFILES=rag
+  else
+    unset COMPOSE_PROFILES || true
+    EXISTING_RAG_CID="$(dc --profile rag ps -aq rag)"
+    if [[ -n "$EXISTING_RAG_CID" ]]; then
+      dc --profile rag stop rag || true
+      dc --profile rag rm -f rag || true
+    fi
+  fi
+
   export MOMO_BACKEND_IMAGE="ghcr.io/madison-yoon/momo-backend:$CURRENT_SHA"
   export MOMO_FRONTEND_IMAGE="ghcr.io/madison-yoon/momo-frontend:$CURRENT_SHA"
   export MOMO_RAG_IMAGE="ghcr.io/madison-yoon/momo-rag:$CURRENT_SHA"
@@ -246,6 +281,9 @@ TEMP_STATE="$(mktemp)"
 {
   printf 'CURRENT_SHA=%s\n' "$RELEASE_SHA"
   printf 'PREVIOUS_SHA=%s\n' "$CURRENT_SHA"
+  printf 'CURRENT_EC2_PROFILE=%s\n' "$EC2_PROFILE"
+  printf 'CURRENT_RAG_ENABLED=%s\n' "$RAG_ENABLED"
+  printf 'CURRENT_HTTPS_ENABLED=%s\n' "$HTTPS_ENABLED"
 } > "$TEMP_STATE"
 install -m 0600 "$TEMP_STATE" "$STATE_FILE"
 rm -f "$TEMP_STATE"
