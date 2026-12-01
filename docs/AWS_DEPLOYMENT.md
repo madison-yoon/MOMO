@@ -24,6 +24,10 @@ micro는 서비스 전체 기능을 동일하게 제공하는 프로파일이 �
 
 t3.micro는 1 GiB이므로 micro 모드에서만 실행한다. 1 GiB Swap은 OOM 위험을 낮추는 비상 버퍼이며 실제 RAM을 대체하지 않는다. Swap 사용률이 지속해서 높으면 서비스 지연·디스크 I/O가 증가하므로 더 큰 인스턴스가 필요하다. T3의 Unlimited 모드는 CPU 크레딧 초과 요금이 발생할 수 있으므로 EC2 생성 시 Credit specification을 확인한다. 계정과 비용 조건을 확인하지 않은 상태에서는 무료라고 단정하지 않는다.
 
+t3 계열을 선택할 경우 EC2 생성 화면의 Credit specification은 비용 상한을 우선해 Standard로 지정한다. T3는 기본적으로 Unlimited로 시작하며, 장시간 기준 CPU 사용률을 초과하면 잉여 CPU 크레딧 요금이 추가될 수 있다. Standard에서는 크레딧이 소진되면 CPU 성능이 제한되지만 예기치 않은 Unlimited 잉여 크레딧 비용은 방지할 수 있다.
+ 
+공인 IPv4는 별도 비용 항목이다. AWS VPC 가격표 기준 사용 중·유휴 퍼블릭 IPv4 모두 시간당 USD 0.005이며 30일 계속 사용하면 약 USD 3.60이다. 계정에 적용되는 EC2 Free Tier/크레딧의 공인 IPv4 포함량이 남아 있는지 Billing 화면에서 확인한다. Free Tier 사용량이 끝났다면 EC2 인스턴스 시간이 무료여도 공인 IPv4 비용은 발생할 수 있다.
+
 RDS, NAT Gateway, Load Balancer는 초기 구성에서 사용하지 않는다. MySQL은 internal 전용 Docker 네트워크에 두고 MySQL 포트(3306), Spring Boot(8111), RAG(8000)는 호스트 포트로 공개하지 않는다. Backend만 애플리케이션망과 DB망 양쪽에 연결한다.
 
 ## 2. EC2 보안 그룹
