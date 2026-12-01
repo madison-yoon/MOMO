@@ -88,7 +88,7 @@ WHERE table_schema = DATABASE() AND table_name = 'movies'
 "
 
 assert_schema "chat_messages persistence" "
-SELECT IF(COUNT(*) = 7, 1, 0)
+SELECT IF(COUNT(*) = 8, 1, 0)
 FROM information_schema.columns
 WHERE table_schema = DATABASE() AND table_name = 'chat_messages'
   AND column_name IN ('message_id', 'user_id', 'nickname', 'profile_image_available', 'content', 'created_at', 'message_type', 'image_id')
