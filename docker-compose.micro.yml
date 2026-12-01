@@ -3,6 +3,11 @@ services:
     mem_limit: 224m
     memswap_limit: 352m
     cpus: 0.4
+    healthcheck:
+      interval: 10s
+      timeout: 8s
+      retries: 24
+      start_period: 60s
     volumes:
       - ./server/mysql/conf.d/micro.cnf:/etc/mysql/conf.d/99-momo.cnf:ro
 
