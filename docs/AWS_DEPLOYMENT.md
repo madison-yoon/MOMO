@@ -5,7 +5,7 @@
 - AWS 리전: 서울(ap-northeast-2)
 - OS: Ubuntu Server 24.04 LTS, x86_64
 - EC2 선택: **t3.micro(2 vCPU / 1 GiB) 고정**, gp3 30 GiB. 다른 인스턴스 유형으로 변경하지 않는다.
-- 저사양 micro 모드는 Spring Boot·MySQL·비루트 Nginx만 실행하고 RAG 컨테이너는 비활성화한다.
+- t3.micro micro 프로파일은 Spring Boot·MySQL·Nginx와 선택적 FastAPI RAG를 함께 실행할 수 있도록 메모리·CPU·동시성 상한을 둔다.
 - 이 배포 목표에서는 standard 프로파일을 사용하지 않는다. t3.micro 자원 한도 안에서만 운영한다.
 - 외부 공개: Nginx 컨테이너만 호스트 TCP 80을 공개 (HTTPS 사용 시 443 추가)
 - 데이터: MySQL, 포스터, 채팅 이미지를 각각 Docker named volume에 보존
@@ -17,10 +17,13 @@ AWS Free Tier는 계정 생성일과 플랜에 따라 달라진다. 2025-07-15 �
 
 | 프로파일 | 인스턴스 메모리 | Compose | RAG | 용도 |
 |---|---:|---|---|---|
-| micro | 1 GiB급 | docker-compose.micro.yml 적용 | 비활성화 | 무료 소형 인스턴스 저동시성 검증/데모 |
-| (사용 안 함) | - | - | - | 인스턴스 유형 변경 금지 |
+| micro | 1 GiB급 | docker-compose.micro.yml 적용 | 선택 활성화(192 MiB 제한) | t3.micro 저동시성 운영 |
 
-micro는 서비스 전체 기능을 동일하게 제공하는 프로파일이 아니다. 1 GiB에서는 RAG FastAPI 프로세스를 함께 실행하지 않으며 RAG 질의는 비활성 상태로 남는다. RAG FastAPI 컨테이너는 t3.micro에서 실행하지 않는다. RAG 기능은 비활성화 상태로 두며, 이를 이유로 인스턴스 유형을 변경하지 않는다.
+micro 프로파일의 컨테이너 메모리 상한은 MySQL 192 MiB, Spring Boot 384 MiB, Nginx 48 MiB, RAG 192 MiB로 합계 816 MiB다. 이론상 상한 기준 호스트 OS와 Docker에 208 MiB가 남지만, 메모리 상한은 예약량이 아니며 실제 RAM 사용량과 Linux 캐시·Docker 데몬 사용량에 따라 여유는 달라진다. 1 GiB Swap은 비상 버퍼이며 RAM을 대체하지 않는다.
+
+저메모리 안정화를 위해 MySQL buffer pool 48 MiB·최대 연결 12개, Spring HikariCP 최대 연결 4개·Tomcat 최대 스레드 32개·백그라운드 executor 각 1개, RAG worker thread 2개로 제한한다. JVM heap은 144 MiB, metaspace는 120 MiB 상한이며 Serial GC와 단일 활성 프로세서를 사용한다. RAG는 192 MiB 메모리와 0.35 vCPU 상한을 사용하고 MySQL·백엔드도 CPU 상한을 적용한다.
+
+실제 RAG는 OpenAI API와 MongoDB Atlas를 사용하는 `RAG_ENGINE=atlas` 구성을 권장한다. 모델 가중치를 EC2에 올리는 구조가 아니므로 외부 서비스 연결과 낮은 동시성으로 t3.micro의 메모리 사용을 줄인다. 이 자원 구성은 단일·저동시성 운영용이며 다수 동시 질의, 대량 재색인, 지속 부하를 보장하지 않는다. 실제 Atlas/OpenAI 자격증명과 네트워크 연결은 CI에서 검증하지 않는다.
 
 t3.micro는 1 GiB이므로 micro 모드에서만 실행한다. 1 GiB Swap은 OOM 위험을 낮추는 비상 버퍼이며 실제 RAM을 대체하지 않는다. Swap 사용률이 지속해서 높으면 서비스 지연·디스크 I/O가 증가한다. 이 경우 기능 및 동시성 설정을 재검토하고 사용자에게 먼저 보고하며, 인스턴스 유형은 변경하지 않는다. T3의 Unlimited 모드는 CPU 크레딧 초과 요금이 발생할 수 있으므로 EC2 생성 시 Credit specification을 확인한다. 계정과 비용 조건을 확인하지 않은 상태에서는 무료라고 단정하지 않는다.
 
@@ -87,9 +90,10 @@ chmod 600 .env
 - FIREBASE_CREDENTIALS_HOST_PATH: 서버의 Firebase 서비스 계정 JSON 파일 경로
 
 EC2 메모리 프로파일:
-- 1 GiB급 인스턴스: MOMO_EC2_PROFILE=micro, RAG_ENABLED=false
-- 이 배포에서는 MOMO_EC2_PROFILE=micro만 허용한다.
-- RAG: RAG_ENABLED=false 고정. t3.micro에서 RAG 컨테이너를 시작하지 않는다.
+- 인스턴스 프로파일: MOMO_EC2_PROFILE=micro
+- RAG를 사용하지 않을 때: RAG_ENABLED=false
+- 실제 Atlas/OpenAI RAG를 켤 때: RAG_ENABLED=true, RAG_ENGINE=atlas, RAG_MAX_WORKER_THREADS=2
+- RAG 활성 시 배포 스크립트가 Compose의 rag 프로파일을 켜고 FastAPI healthcheck가 통과해야 백엔드 배포를 진행한다.
 
 micro 프로파일은 Swap이 최소 512 MiB 이상이어야 배포를 허용한다. 권장값은 1 GiB다. Docker 그룹 권한 적용을 위해 재접속한 뒤 다음을 실행한다.
 
@@ -122,7 +126,24 @@ sudo rm -f /tmp/firebase-service-account.json
 
 Git에 커밋하거나 채팅에 붙여넣지 않는다.
 
-t3.micro 배포에서는 RAG_ENABLED=false를 유지한다. RAG 컨테이너를 별도 실행하거나 인스턴스 유형을 상향하지 않는다. RAG 기능을 사용하지 않는 상태에서도 나머지 핵심 서비스가 정상 운영되는지 검증한다. RAG를 아직 구성하지 않았다면 RAG_ENGINE=stub, RAG_ENABLED=false로 배포한다. SERVICE_TOKEN은 RAG가 비활성화돼 있어도 .env 및 Compose 설정에 값이 있어야 한다.
+실제 RAG를 켜려면 .env에서 다음 값을 설정한다.
+
+```dotenv
+MOMO_EC2_PROFILE=micro
+RAG_ENABLED=true
+RAG_ENGINE=atlas
+RAG_MAX_WORKER_THREADS=2
+RAG_QUERY_ENABLED=true
+RAG_REINDEX_ENABLED=false
+OPENAI_API_KEY=<OpenAI API 키>
+MONGODB_URI=<MongoDB Atlas 연결 문자열>
+DAILY_EMBEDDING_REQUESTS=100
+DAILY_LLM_REQUESTS=40
+```
+
+`SERVICE_TOKEN`은 기존처럼 백엔드와 FastAPI가 공유하는 값으로 유지한다. MongoDB Atlas에는 `MONGODB_DB`, `MONGODB_COLLECTION`, `ATLAS_INDEX_NAME`, `EMBEDDING_DIMENSIONS=1536`에 맞는 컬렉션·벡터 인덱스가 준비되어 있어야 한다. 키와 연결 문자열은 Git·채팅에 올리지 않는다.
+
+RAG를 끄면 배포 스크립트가 기존 RAG 컨테이너를 정리한다. 켜면 RAG를 먼저 기동하고 /health readiness가 통과해야 배포를 계속한다. Atlas 모드의 readiness는 MongoDB ping을 확인하며 OpenAI 유료 요청은 보내지 않는다. 실제 질문·색인 시 OpenAI 및 Atlas 사용료가 별도로 발생할 수 있다. 기본 API 예산은 일일 embedding 100회·LLM 40회로 낮춰 두었으며 이는 청구 금액 보증이나 AWS 비용 제한이 아니다.
 
 카카오/네이버/Google OAuth redirect URI는 도메인 및 HTTPS를 설정한 뒤 각 제공자 콘솔과 .env를 동일하게 갱신한다. 공인 IP HTTP 환경에서는 소셜 로그인이 제공자 정책에 의해 거절될 수 있다.
 
