@@ -75,6 +75,9 @@ HTTP/IP 초기 운영:
 - MOMO_HTTPS_ENABLED=false
 - NGINX_CONFIG_FILE=./nginx/default.conf
 - SPRING_JPA_HIBERNATE_DDL_AUTO=validate
+- SPRING_FLYWAY_ENABLED=true
+- SPRING_FLYWAY_BASELINE_ON_MIGRATE=true
+- SPRING_FLYWAY_BASELINE_VERSION=20261130
 - FIREBASE_CREDENTIALS_HOST_PATH=./momo-backend/config/firebase-service-account.json
 
 Firebase JSON 파일은 서버의 임시 경로로 전송한 뒤 컨테이너 실행 사용자(UID 10001)가 읽을 수 있도록 소유권과 권한을 지정한다.
@@ -101,27 +104,53 @@ GitHub Container Registry 패키지는 저장소 공개 여부와 별개로 비�
 
 이미지 태그는 main 테스트가 성공한 커밋의 40자리 SHA를 사용한다. release 태그 대신 SHA 태그를 배포에 사용한다.
 
-## 6. 기존 로컬 DB 이전
+## 6. 기존 로컬 DB 이전 및 Flyway
 
-운영 DB는 새 MySQL 컨테이너의 momo-mysql-data 볼륨에 저장한다. DB 볼륨은 컨테이너 재생성 후에도 유지되지만, 볼륨은 백업을 대체하지 않는다.
+운영 DB는 새 MySQL 컨테이너의 momo-mysql-data 볼륨에 저장한다. DB 볼륨은 컨테이너 재생성 후에도 유지되지만 백업을 대체하지 않는다.
 
-1. 로컬 MySQL에서 현재 서비스가 사용하는 momo_db를 선택하고 다음 수동 스키마 변경이 적용됐는지 확인한다. users.provider, users.provider_id, reviews.index_status, reviews.index_error, reviews.indexed_at, movies.row_version. 이 컬럼들은 각각 OAuth, RAG 색인 상태, 영화 동시성 제어에 필요하다. 관련 SQL은 momo-backend/docs/sql 및 docs/sql에 있으며 운영 DB에서 무조건 재실행하지 않는다.
-2. 로컬 MySQL에서 momo_db를 일관된 시점으로 덤프한다. 예: mysqldump --single-transaction --routines --triggers --events --hex-blob --default-character-set=utf8mb4 --databases momo_db > momo_db.sql
+1. 로컬 MySQL에서 현재 서비스가 사용하는 momo_db를 확인하고 백업을 만든다. 기존 DB에는 users, reviews, movies 등 MOMO 핵심 테이블이 존재해야 한다.
+2. 로컬 MySQL에서 일관된 시점으로 덤프한다.
+
+```bash
+mysqldump --single-transaction --routines --triggers --events --hex-blob --default-character-set=utf8mb4 --databases momo_db > momo_db.sql
+```
+
 3. momo_db.sql을 SSH/SCP로 EC2에 전송한다.
-4. EC2에서 .env를 완성한 후 MySQL 서비스만 먼저 시작한다: docker compose --env-file .env -f docker-compose.deploy.yml up -d mysql
-5. DB가 healthy인지 확인하고 SQL 덤프를 root 계정으로 가져온다: docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < momo_db.sql
-6. import가 끝나면 테이블과 주요 레코드 수를 확인한다. 기존 데이터가 필요 없고 신규 DB로 시작하는 경우에도 스키마 생성/검증 절차를 먼저 확정해야 한다.
-7. 애플리케이션을 올리기 전에 전용 DB 계정으로 필수 스키마 검사를 실행한다.
+4. EC2에서 .env를 완성한 후 MySQL만 시작한다.
+
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait mysql
+```
+
+5. SQL 덤프를 root 계정으로 가져온다.
+
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -uroot' < momo_db.sql
+```
+
+6. Flyway baseline 전에 기존 DB의 핵심 테이블을 검사한다.
+
+```bash
+docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
+```
+
+운영 배포는 기존 MOMO의 users, reviews, movies 테이블이 없으면 중단한다. 빈 DB에 baseline을 만들어 버리거나 애플리케이션 자동 DDL로 임의 초기화하지 않는다.
+
+7. 검증된 main 커밋 SHA로 배포 스크립트를 실행한다. Spring Boot가 기동할 때 Flyway가 먼저 버전 마이그레이션을 수행하고, Hibernate validate가 뒤이어 전체 엔티티 스키마를 검사한다.
+
+```bash
+bash server/scripts/deploy.sh <40자리-main-commit-sha>
+```
+
+8. 배포 후 필수 컬럼·자료형·고유 제약조건을 전용 DB 계정으로 다시 검사한다.
 
 ```bash
 docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
 ```
 
-검사 스크립트는 users.provider/provider_id/email 자료형과 NULL 조건, OAuth 고유 인덱스, reviews의 RAG 상태 컬럼 3개, movies.row_version의 자료형·기본값을 확인한다. 하나라도 불일치하면 백엔드 배포를 중단한다. 관련 SQL은 자동 실행하지 않으며, 검사 실패 시 해당 SQL의 적용 여부를 백업과 대상 DB 확인 후 판단한다.
+Flyway는 기존 비어 있지 않은 MOMO DB를 20261130 baseline으로 등록하고 V20261201 이후 마이그레이션을 적용한다. 과거 수동 SQL 파일은 변경 이력과 참고 자료로 남겨두며 운영에서 다시 실행하지 않는다. 이후 DB 구조 변경은 새 버전의 Flyway SQL 파일로만 추가한다. 운영에서 Hibernate update/create는 사용하지 않는다.
 
-운영 Compose는 새 MySQL 8.4 컨테이너와 momo-mysql-data 영속 볼륨을 사용한다. EC2 호스트나 기존 외부 MySQL을 직접 참조하지 않는다. 기존 DB를 사용하려면 위 절차대로 새 컨테이너에 덤프를 복원한다.
-
-운영 compose의 기본 ddl-auto는 validate이며 배포 스크립트가 다른 값으로 덮어쓰는 설정을 거부한다. Hibernate가 기존 엔티티와 DB 스키마의 일치 여부를 확인하지만 DDL을 변경하지 않는다. 기존 DB 스키마를 가져오지 않은 빈 DB에 앱을 시작하면 검사 단계에서 중단된다. Hibernate update를 운영에서 무검토로 켜는 방식은 사용하지 않는다.
+운영 Compose는 EC2 호스트 MySQL이나 외부 DB를 직접 참조하지 않고 MySQL 8.4 컨테이너를 사용한다. 기존 데이터를 보존하려면 반드시 덤프를 새 컨테이너에 복원해야 한다. DB 볼륨은 `docker compose down -v`로 삭제하지 않는다.
 
 ## 7. 배포 및 검증
 
