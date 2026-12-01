@@ -10,10 +10,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.beans.factory.annotation.Value;
 
-import java.io.InputStream;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.io.IOException;
 
 @Configuration
 @Profile("!test")
@@ -26,17 +26,9 @@ public class FirebaseConfig {
     public void initializeFirebase() throws IOException {
 
         // 서비스 계정 키 파일을 읽은 뒤 사용이 끝나면 자동으로 닫습니다.
-        Path serviceAccountPath = Path.of(credentialsPath);
-        // A root .env is shared by commands launched from the repository root
-        // and from momo-backend. Resolve the same root-relative secret in both cases.
-        if (!serviceAccountPath.isAbsolute() && !Files.isRegularFile(serviceAccountPath)) {
-            Path parentRelativePath = Path.of("..").resolve(serviceAccountPath).normalize();
-            if (Files.isRegularFile(parentRelativePath)) {
-                serviceAccountPath = parentRelativePath;
-            }
-        }
-
-        try (InputStream serviceAccount = Files.newInputStream(serviceAccountPath)) {
+        Path serviceAccountPath = resolveCredentialsPath();
+        try (FileInputStream serviceAccount =
+                     new FileInputStream(serviceAccountPath.toFile())) {
 
             // Firebase Admin SDK 인증 정보와 Storage 버킷을 설정합니다.
             FirebaseOptions options = FirebaseOptions.builder()
@@ -49,5 +41,34 @@ public class FirebaseConfig {
                 FirebaseApp.initializeApp(options);
             }
         }
+    }
+
+    /**
+     * Supports the new root config directory and the legacy backend/config location.
+     * Docker supplies an absolute read-only secret mount path.
+     */
+    private Path resolveCredentialsPath() throws IOException {
+        Path configured = Path.of(credentialsPath);
+        if (!configured.isAbsolute()) {
+            configured = Path.of("").toAbsolutePath().resolve(configured).normalize();
+        }
+        if (Files.isRegularFile(configured)) {
+            return configured;
+        }
+
+        String fileName = Path.of(credentialsPath).getFileName().toString();
+        Path workingDirectory = Path.of("").toAbsolutePath();
+        Path[] fallbackPaths = {
+                workingDirectory.resolve("momo-backend/config").resolve(fileName),
+                workingDirectory.resolve("config").resolve(fileName),
+                workingDirectory.resolve("../momo-backend/config").resolve(fileName)
+        };
+        for (Path fallback : fallbackPaths) {
+            Path candidate = fallback.normalize();
+            if (Files.isRegularFile(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IOException("Firebase service account file was not found in the configured or legacy local paths.");
     }
 }
