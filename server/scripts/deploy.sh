@@ -51,10 +51,6 @@ case "$EC2_PROFILE" in
     exit 1
     ;;
 esac
-if [[ "$RAG_ENABLED" == "true" && "$EC2_PROFILE" == "micro" ]]; then
-  echo "고정된 t3.micro 프로파일에서는 RAG 컨테이너를 실행하지 않습니다. RAG_ENABLED=false를 유지하세요." >&2
-  exit 1
-fi
 if [[ -z "$FIREBASE_HOST_PATH" ]]; then
   FIREBASE_HOST_PATH="./momo-backend/config/firebase-service-account.json"
 fi
