@@ -143,6 +143,12 @@ jobs:
         run: |
           COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
           $COMPOSE exec -T rag python -c 'import json,urllib.request; value=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health",timeout=5)); assert value["ready"] is True and value["engine"] == "stub", value'
+          INDEX_RESPONSE="$($COMPOSE exec -T backend sh -c 'curl --fail --silent --show-error -X POST http://rag:8000/index -H "X-Service-Token: $RAG_SERVICE_TOKEN" -H "Content-Type: application/json" -d "{\\"review_id\\":987654,\\"movie_code\\":\\"CI000001\\",\\"title\\":\\"CI integration review\\",\\"content\\":\\"A controlled integration smoke test for the internal RAG network.\\"}"')"
+          printf '%s' "$INDEX_RESPONSE" | jq -e '.review_id == 987654 and .chunks > 0'
+          DELETE_RESPONSE="$($COMPOSE exec -T backend sh -c 'curl --fail --silent --show-error -X DELETE http://rag:8000/index/987654 -H "X-Service-Token: $RAG_SERVICE_TOKEN"')"
+          printf '%s' "$DELETE_RESPONSE" | jq -e '.review_id == 987654'
+          BAD_TOKEN_STATUS="$($COMPOSE exec -T backend sh -c 'curl --silent --show-error -o /dev/null -w "%{http_code}" -X POST http://rag:8000/index -H "X-Service-Token: invalid-ci-token" -H "Content-Type: application/json" -d "{\\"review_id\\":987655,\\"movie_code\\":\\"CI000002\\",\\"title\\":\\"Denied\\",\\"content\\":\\"Must not be indexed.\\"}"')"
+          test "$BAD_TOKEN_STATUS" = "401"
           curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
           curl --fail --silent --show-error http://127.0.0.1:18080/api/auth/exists/id/ci-smoke-health -o /dev/null
           LOGIN_ID="ci${GITHUB_RUN_ID}"
