@@ -115,4 +115,23 @@ WHERE table_schema = DATABASE() AND table_name = 'chat_images'
   AND index_name IN ('ix_chat_images_owner_created', 'ix_chat_images_pending_deletion')
 "
 
+assert_schema "chat_images unique file name" "
+SELECT IF(COUNT(*) = 1 AND MAX(non_unique) = 0 AND MAX(column_name) = 'file_name', 1, 0)
+FROM information_schema.statistics
+WHERE table_schema = DATABASE() AND table_name = 'chat_images'
+  AND index_name = 'uk_chat_images_file_name'
+"
+
+assert_schema "chat ownership cascade foreign keys" "
+SELECT IF(COUNT(DISTINCT CONCAT(table_name, ':', constraint_name)) = 2, 1, 0)
+FROM information_schema.referential_constraints
+WHERE constraint_schema = DATABASE()
+  AND delete_rule = 'CASCADE'
+  AND (
+    (table_name = 'chat_messages' AND constraint_name = 'fk_chat_messages_user')
+    OR
+    (table_name = 'chat_images' AND constraint_name = 'fk_chat_images_owner')
+  )
+"
+
 echo "DB 필수 스키마 검증 통과"
