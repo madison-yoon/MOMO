@@ -36,8 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("test")
 class ChatImageStorageServiceTest {
 
-    @TempDir
-    static Path storageDirectory;
+    private static final Path storageDirectory = Path.of(System.getProperty("java.io.tmpdir"), "momo-chat-image-storage-test");
 
     @DynamicPropertySource
     static void storage(DynamicPropertyRegistry registry) {
@@ -50,6 +49,7 @@ class ChatImageStorageServiceTest {
 
     @BeforeEach
     void resetStorage() throws Exception {
+        Files.createDirectories(storageDirectory);
         images.deleteAll();
         if (Files.exists(storageDirectory)) {
             try (var paths = Files.walk(storageDirectory)) {
