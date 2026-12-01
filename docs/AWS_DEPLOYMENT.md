@@ -258,7 +258,17 @@ S3를 사용할 때는 EC2에 장기 액세스 키를 두지 않고 IAM 인스�
 }
 ```
 
-4. 서버에 AWS CLI v2를 설치한 뒤 인스턴스 프로파일이 연결됐는지 `aws sts get-caller-identity`로 확인한다. 로컬 자격 증명 파일이나 환경변수에 액세스 키를 만들지 않는다.
+4. Ubuntu 24.04 x86_64에서는 AWS CLI v2 공식 설치 스크립트를 사용한다.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y unzip
+curl -fsSL https://awscli.amazonaws.com/v2/install.sh | sudo bash -s -- --system
+aws --version
+```
+
+AWS CLI v2 설치 문서는 [AWS 공식 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)를 따른다. 설치 후 인스턴스 프로파일이 연결됐는지 `aws sts get-caller-identity`로 확인한다. 로컬 자격 증명 파일이나 환경변수에 액세스 키를 만들지 않는다.
+
 5. EC2의 `.env`에 `MOMO_BACKUP_S3_URI=s3://YOUR_BACKUP_BUCKET/momo`를 지정한다. 기본 SSE-S3 암호화를 사용하면 `MOMO_BACKUP_KMS_KEY_ID`는 비워 둔다.
 6. 고객 관리형 KMS 키를 선택하면 위 S3 권한 외에 해당 키의 `kms:GenerateDataKey`, `kms:Encrypt`, `kms:Decrypt` 권한을 해당 키 ARN에만 부여하고 키 정책에서도 EC2 역할을 허용한다. `MOMO_BACKUP_KMS_KEY_ID`에는 키 ARN 또는 ID를 입력한다.
 7. `MOMO_BACKUP_S3_URI`와 KMS 설정을 비워 두면 백업은 EC2 로컬에만 남으며 인스턴스 장애 복구 수단이 되지 않는다.
@@ -281,7 +291,25 @@ sudo systemctl status momo-backup.service --no-pager
 systemctl list-timers momo-backup.timer
 ```
 
-복구는 기존 운영 DB와 업로드 파일을 백업 시점으로 덮어쓴다. 서비스 중단과 데이터 손실 영향을 검토한 뒤, DB·포스터·채팅 이미지 세 파일이 같은 타임스탬프이고 SHA-256 검증이 통과한 경우에만 실행한다.
+복구는 기존 운영 DB와 업로드 파일을 백업 시점으로 덮어쓴다. 서비스 중단과 데이터 손실 영향을 검토한 뒤, DB·포스터·채팅 이미지 세 파일과 SHA-256 manifest가 같은 타임스탬프인지 확인한다. S3 백업을 복원할 때는 아래처럼 동일한 타임스탬프 폴더의 네 파일을 모두 EC2 로컬 백업 폴더로 내려받는다. `TIMESTAMP`는 실제 백업 폴더 이름으로 바꾼다.
+
+```bash
+TIMESTAMP=20261201T031500Z
+BACKUP_DIR=/opt/momo/backups
+S3_BACKUP_URI=s3://YOUR_BACKUP_BUCKET/momo/$TIMESTAMP
+sudo mkdir -p "$BACKUP_DIR"
+sudo chown "$USER":"$USER" "$BACKUP_DIR"
+for FILE in \
+  "momo-db-$TIMESTAMP.sql.gz" \
+  "momo-posters-$TIMESTAMP.tar.gz" \
+  "momo-chat-images-$TIMESTAMP.tar.gz" \
+  "momo-checksums-$TIMESTAMP.sha256"; do
+  aws s3 cp "$S3_BACKUP_URI/$FILE" "$BACKUP_DIR/$FILE" --only-show-errors
+done
+(cd "$BACKUP_DIR" && sha256sum --check "momo-checksums-$TIMESTAMP.sha256")
+```
+
+이후 아래와 같이 실행한다.
 
 ```bash
 sudo MOMO_RESTORE_CONFIRM=YES bash /opt/momo/server/scripts/restore.sh \
