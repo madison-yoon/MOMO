@@ -274,19 +274,21 @@ jobs:
           RAG_CID="$($COMPOSE_MICRO ps -q rag)"
           test -n "$MYSQL_CID" && test -n "$BACKEND_CID" && test -n "$FRONTEND_CID" && test -n "$RAG_CID"
           test "$(docker inspect -f '{{.HostConfig.Memory}}' "$MYSQL_CID")" = "234881024"
-          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$BACKEND_CID")" = "402653184"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$BACKEND_CID")" = "436207616"
           test "$(docker inspect -f '{{.HostConfig.Memory}}' "$FRONTEND_CID")" = "50331648"
           test "$(docker inspect -f '{{.HostConfig.Memory}}' "$RAG_CID")" = "201326592"
           test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$MYSQL_CID")" = "369098752"
-          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$BACKEND_CID")" = "536870912"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$BACKEND_CID")" = "570425344"
           test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$RAG_CID")" = "335544320"
           test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$FRONTEND_CID")" = "67108864"
           test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$MYSQL_CID")" = "400000000"
           test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$BACKEND_CID")" = "750000000"
           test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$FRONTEND_CID")" = "150000000"
           test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$RAG_CID")" = "350000000"
-          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-Xmx144m'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-Xmx128m'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxMetaspaceSize=120m'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:ReservedCodeCacheSize=16m'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxDirectMemorySize=16m'
           test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$BACKEND_CID")" = "true"
           test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$RAG_CID")" = "true"
           test "$(docker inspect -f '{{.Config.User}}' "$BACKEND_CID")" = "10001:10001"
@@ -298,6 +300,8 @@ jobs:
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_CATALOG_SYNC_ENABLED=false'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_CATALOG_ENRICHMENT_ENABLED=false'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'MOMO_BOXOFFICE_SCHEDULER_ENABLED=false'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'SERVER_TOMCAT_THREADS_MAX=24'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -Fx 'SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=3'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$RAG_CID" | grep -Fx 'RAG_MAX_WORKER_THREADS=2'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$RAG_CID" | grep -Fx 'MALLOC_ARENA_MAX=2'
           # Load the same SDKs used by Atlas while the API process is already resident.
@@ -380,6 +384,11 @@ jobs:
             docker inspect -f '{{.Name}} memory_limit={{.HostConfig.Memory}} memory_swap_limit={{.HostConfig.MemorySwap}} nano_cpus={{.HostConfig.NanoCpus}} oom={{.State.OOMKilled}}' "$CID"
             docker exec "$CID" sh -c 'for FILE in memory.current memory.peak; do if [ -r "/sys/fs/cgroup/$FILE" ]; then printf "%s=" "$FILE"; cat "/sys/fs/cgroup/$FILE"; fi; done'
           done
+          # Backend is force-recreated during the smoke test; refresh its container ID before docker stats.
+          MYSQL_CID="$($COMPOSE_MICRO ps -q mysql)"
+          BACKEND_CID="$($COMPOSE_MICRO ps -q backend)"
+          FRONTEND_CID="$($COMPOSE_MICRO ps -q frontend)"
+          RAG_CID="$($COMPOSE_MICRO ps -q rag)"
           docker stats --no-stream "$MYSQL_CID" "$BACKEND_CID" "$FRONTEND_CID" "$RAG_CID"
       - name: Clean up micro profile
         if: always()
