@@ -193,8 +193,44 @@ bash server/scripts/deploy.sh <40자리-main-commit-sha>
 - MySQL은 정기적으로 논리 백업하고 EC2 인스턴스 외부의 안전한 위치에 복사한다.
 - 포스터와 채팅 이미지 named volume도 별도로 백업한다.
 - 저장소의 `server/scripts/backup.sh`는 DB 덤프와 두 파일 볼륨을 별도 압축하고 SHA-256 체크섬을 생성한다.
-- AWS S3 백업을 사용할 때는 퍼블릭 액세스를 모두 차단한 전용 버킷, 버전 관리, 기본 암호화, 수명 주기 정책을 설정하고 EC2 인스턴스 프로파일에 해당 버킷 경로의 최소 S3 권한만 부여한다. KMS를 사용하면 KMS 암호화·복호화 권한도 최소 범위로 추가한다.
-- EC2에서 `MOMO_BACKUP_S3_URI=s3://<전용-백업-버킷>/momo`를 지정하고 `MOMO_BACKUP_KMS_KEY_ID`를 사용할 경우 KMS 키 ID를 입력한다. 둘 다 비워 두면 백업 파일은 EC2 로컬에만 남으므로 인스턴스 장애 복구 수단이 되지 않는다.
+S3를 사용할 때는 EC2에 장기 액세스 키를 두지 않고 IAM 인스턴스 프로파일 역할을 사용한다.
+
+1. 전용 S3 버킷을 만들고 Block Public Access 전체 활성화, 버전 관리, 기본 암호화, 객체 수명 주기 정책을 적용한다.
+2. EC2 전용 IAM 역할을 만들고 인스턴스 프로파일로 연결한다. 코드나 `.env`에 Access Key/Secret Key를 저장하지 않는다.
+3. 아래 정책에서 버킷 이름을 실제 값으로 바꾸고 해당 역할에만 연결한다. 권한 범위는 `momo/` 접두사로 제한한다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListOnlyMomoBackupPrefix",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::YOUR_BACKUP_BUCKET",
+      "Condition": {
+        "StringLike": { "s3:prefix": ["momo", "momo/*"] }
+      }
+    },
+    {
+      "Sid": "ManageMomoBackupObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:AbortMultipartUpload"
+      ],
+      "Resource": "arn:aws:s3:::YOUR_BACKUP_BUCKET/momo/*"
+    }
+  ]
+}
+```
+
+4. 서버에 AWS CLI v2를 설치한 뒤 인스턴스 프로파일이 연결됐는지 `aws sts get-caller-identity`로 확인한다. 로컬 자격 증명 파일이나 환경변수에 액세스 키를 만들지 않는다.
+5. EC2의 `.env`에 `MOMO_BACKUP_S3_URI=s3://YOUR_BACKUP_BUCKET/momo`를 지정한다. 기본 SSE-S3 암호화를 사용하면 `MOMO_BACKUP_KMS_KEY_ID`는 비워 둔다.
+6. 고객 관리형 KMS 키를 선택하면 위 S3 권한 외에 해당 키의 `kms:GenerateDataKey`, `kms:Encrypt`, `kms:Decrypt` 권한을 해당 키 ARN에만 부여하고 키 정책에서도 EC2 역할을 허용한다. `MOMO_BACKUP_KMS_KEY_ID`에는 키 ARN 또는 ID를 입력한다.
+7. `MOMO_BACKUP_S3_URI`와 KMS 설정을 비워 두면 백업은 EC2 로컬에만 남으며 인스턴스 장애 복구 수단이 되지 않는다.
+
 - systemd 백업 예약은 다음처럼 설치한다.
   ```bash
   sudo install -m 0644 server/systemd/momo-backup.service /etc/systemd/system/
