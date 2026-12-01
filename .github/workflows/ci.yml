@@ -204,7 +204,7 @@ jobs:
           STATUS=$?
           set -e
           printf '%s\n' "$HEADERS"
-          printf '%s' "$HEADERS" | grep -Eqi '^HTTP/1\\.[01] 101([[:space:]]|$)'
+          printf '%s' "$HEADERS" | grep -Eqi '^HTTP/1[.][01] 101([[:space:]]|$)'
           # curl exits on the expected open upgraded socket after max-time.
           test "$STATUS" -eq 0 -o "$STATUS" -eq 28
 
