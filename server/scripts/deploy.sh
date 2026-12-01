@@ -52,7 +52,7 @@ case "$EC2_PROFILE" in
     ;;
 esac
 if [[ "$RAG_ENABLED" == "true" && "$EC2_PROFILE" == "micro" ]]; then
-  echo "1 GiB micro 프로파일에서는 RAG 컨테이너를 실행하지 않습니다. RAG가 필요하면 2 GiB 이상 standard 프로파일을 사용하세요." >&2
+  echo "고정된 t3.micro 프로파일에서는 RAG 컨테이너를 실행하지 않습니다. RAG_ENABLED=false를 유지하세요." >&2
   exit 1
 fi
 if [[ -z "$FIREBASE_HOST_PATH" ]]; then
@@ -204,11 +204,6 @@ if [[ "$EC2_PROFILE" == "micro" ]]; then
   fi
   if (( SWAP_TOTAL_KB < 524288 )); then
     echo "micro 프로파일은 512 MiB 이상의 Swap이 필요합니다. server/scripts/configure-swap.sh를 먼저 실행하세요." >&2
-    exit 1
-  fi
-else
-  if (( MEM_TOTAL_KB < 1600000 )); then
-    echo "standard 프로파일은 1.6 GiB 이상의 RAM이 필요합니다. 현재 인스턴스 메모리로는 실행하지 않습니다." >&2
     exit 1
   fi
 fi
