@@ -18,7 +18,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\remove-nested-git.ps1
 
 1. 저장소 루트에서 `.env.example`을 `.env`로 복사한다.
 2. 기존에 사용하던 DB 주소·계정·비밀번호·JWT 서명키와 외부 API 키를 루트 `.env`에 입력한다.
-3. Firebase 서비스 계정 파일은 `config/firebase-service-account.json`에 둔다. 이 파일은 Git에 커밋하지 않는다.
+3. Firebase 서비스 계정 파일은 `FIREBASE_CREDENTIALS_HOST_PATH`가 가리키는 경로에 둔다(기본 예시는 `momo-backend/config/firebase-service-account.json`). 이 파일은 Git에 커밋하지 않는다.
 4. 백엔드와 RAG 폴더의 개별 `.env.example`은 사용하지 않는다.
 5. 실제 `.env`는 로컬과 서버에 각각 생성하며 저장소에 올리지 않는다.
 
@@ -28,9 +28,11 @@ Spring Boot는 프로젝트 루트 또는 `momo-backend` 작업 디렉터리에�
 
 ## 데이터베이스 스키마
 
-기본값은 `SPRING_JPA_HIBERNATE_DDL_AUTO=update`다. Hibernate가 엔티티 변경을 DB 스키마에 반영하지만, 백업이나 스키마 검토를 대체하지는 않는다. 운영 DB에 연결하기 전에 백업을 확보하고 변경될 스키마를 확인한다. CI 테스트는 격리된 DB에서 실행한다.
+루트 `.env.example`의 기본값은 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`다. Hibernate가 엔티티와 기존 DB 스키마의 일치 여부만 확인하며 DDL을 변경하지 않는다. 로컬 개발에서 스키마 자동 변경이 꼭 필요하면 격리된 개발 DB에서만 `update`를 명시적으로 사용한다. 운영 Compose는 `validate`를 기본으로 하며, OAuth·RAG·영화 버전 관련 수동 SQL은 백업과 대상 확인 후 별도로 적용한다. CI 테스트는 격리된 DB에서 실행한다.
 
 기존 운영 DB로 첫 연결할 때는 기존 DB 주소와 계정, JWT 서명키를 그대로 사용한다. 데이터 초기화, DB 볼륨 교체, `docker compose down -v`를 실행하지 않는다.
+
+운영 배포 및 DB 이전 절차는 [AWS EC2 배포 가이드](AWS_DEPLOYMENT.md)를 따른다.
 
 ## React API 주소
 
