@@ -35,7 +35,6 @@ jobs:
       run:
         working-directory: MOMO-RAG
     env:
-      # CI는 실제 Atlas/OpenAI 인증정보를 사용하지 않는다.
       RAG_ENGINE: stub
       SERVICE_TOKEN: ci-test-only
       OPENAI_API_KEY: ""
@@ -83,17 +82,21 @@ jobs:
         run: yarn build
 
   docker-build:
-    name: Docker Image Build Check
+    name: Docker Compose Production Integration
     needs: [backend, python-rag, frontend]
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     env:
       DOCKER_DB_URL: jdbc:mysql://127.0.0.1:3306/momo_ci?serverTimezone=Asia/Seoul
       DB_USERNAME: ci
       DB_PASSWORD: ci-password
       MYSQL_ROOT_PASSWORD: ci-root-password
+      MYSQL_DATABASE: momo_ci
       JWT_SECRET: Y2ktb25seS1qdW1teS1qd3Qtc2VjcmV0LTMyLWJ5dGVzISE=
       SERVICE_TOKEN: ci-service-token
       FIREBASE_CREDENTIALS_HOST_PATH: /tmp/firebase-ci.json
+      WEB_PORT: "18080"
+      MOMO_CORS_ALLOWED_ORIGINS: http://127.0.0.1:18080
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -101,34 +104,99 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Validate Compose configuration
+      - name: Prepare isolated deployment environment
         run: |
           cp .env.example .env
-          docker compose --env-file .env config --quiet
-          if [ -f docker-compose.https.yml ]; then
-            docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
-          fi
-          if compgen -G 'server/scripts/*.sh' > /dev/null; then
-            bash -n server/scripts/*.sh
-            sh -n server/scripts/mysql-healthcheck.sh
-          fi
+          sed -i 's/^DB_USERNAME=.*/DB_USERNAME=ci/' .env
+          sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=ci-password/' .env
+          sed -i 's/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=ci-root-password/' .env
+          sed -i 's/^MYSQL_DATABASE=.*/MYSQL_DATABASE=momo_ci/' .env
+          sed -i 's/^JWT_SECRET=.*/JWT_SECRET=Y2ktb25seS1qdW1teS1qd3Qtc2VjcmV0LTMyLWJ5dGVzISE=/' .env
+          sed -i 's/^SERVICE_TOKEN=.*/SERVICE_TOKEN=ci-service-token/' .env
+          sed -i 's/^FIREBASE_CREDENTIALS_HOST_PATH=.*/FIREBASE_CREDENTIALS_HOST_PATH=\/tmp\/firebase-ci.json/' .env
+          sed -i 's/^WEB_PORT=.*/WEB_PORT=18080/' .env
+          sed -i 's#^MOMO_CORS_ALLOWED_ORIGINS=.*#MOMO_CORS_ALLOWED_ORIGINS=http://127.0.0.1:18080#' .env
+          printf '{}' > /tmp/firebase-ci.json
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml config --quiet
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
+          bash -n server/scripts/*.sh
+          sh -n server/scripts/mysql-healthcheck.sh
+          sh -n server/scripts/mysql-schema-check.sh
 
-      - name: Start and verify production MySQL service
+      - name: Build and start the complete production Compose topology
         run: |
-          docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait --wait-timeout 120 mysql
-          docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -Nse "SELECT 1"'
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml up -d --build --wait --wait-timeout 360
 
-      - name: Clean up production MySQL smoke test
+      - name: Verify the MySQL healthcheck and schema preflight
+        run: |
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot -e "CREATE DATABASE momo_schema_check CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"'
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot momo_schema_check' < server/scripts/mysql-schema-fixture.sql
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml exec -T mysql sh -c 'export MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_ROOT_PASSWORD" MYSQL_DATABASE=momo_schema_check; sh /usr/local/bin/mysql-schema-check.sh'
+
+      - name: Verify RAG health, Nginx REST routing, signup, and login
+        id: app-smoke
+        run: |
+          COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
+          $COMPOSE exec -T rag python -c 'import json,urllib.request; value=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health",timeout=5)); assert value["ready"] is True and value["engine"] == "stub", value'
+          curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
+          curl --fail --silent --show-error http://127.0.0.1:18080/api/auth/exists/id/ci-smoke-health -o /dev/null
+          LOGIN_ID="ci${GITHUB_RUN_ID}"
+          curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/signup \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\",\"nickname\":\"CITest\",\"email\":\"$LOGIN_ID@example.test\"}" \
+            -o /tmp/signup.json
+          curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -o /tmp/login.json
+          JWT_TOKEN="$(jq -er '.accessToken' /tmp/login.json)"
+          test "${#JWT_TOKEN}" -gt 30
+          curl --fail --silent --show-error http://127.0.0.1:18080/api/rag/capabilities \
+            -H "Authorization: Bearer $JWT_TOKEN" -o /tmp/rag-capabilities.json
+          jq -e '.canReindex == false' /tmp/rag-capabilities.json
+
+      - name: Verify Nginx WebSocket upgrade
+        run: |
+          set +e
+          HEADERS="$(curl --http1.1 --max-time 2 --silent --show-error --include --output /dev/null \
+            -H 'Connection: Upgrade' \
+            -H 'Upgrade: websocket' \
+            -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+            -H 'Origin: http://127.0.0.1:18080' \
+            http://127.0.0.1:18080/ws/chat 2>&1)"
+          STATUS=$?
+          set -e
+          printf '%s\n' "$HEADERS"
+          printf '%s' "$HEADERS" | grep -qi '101 Switching Protocols'
+          # curl exits on the expected open upgraded socket after max-time.
+          test "$STATUS" -eq 0 -o "$STATUS" -eq 28
+
+      - name: Verify named-volume persistence and database survival after recreation
+        run: |
+          COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
+          $COMPOSE exec -T backend sh -c 'printf poster-persisted > /app/momo-data/posters/.ci-persistence-smoke && printf chat-persisted > /app/momo-data/chat-images/.ci-persistence-smoke'
+          $COMPOSE up -d --force-recreate --wait --wait-timeout 300 backend
+          $COMPOSE exec -T backend sh -c 'test "$(cat /app/momo-data/posters/.ci-persistence-smoke)" = poster-persisted && test "$(cat /app/momo-data/chat-images/.ci-persistence-smoke)" = chat-persisted'
+          LOGIN_ID="ci${GITHUB_RUN_ID}"
+          curl --fail --silent --show-error --retry 8 --retry-delay 2 \
+            -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"loginId\":\"$LOGIN_ID\",\"password\":\"CITestPass1!\"}" \
+            -o /tmp/login-after-recreate.json
+          jq -e '.accessToken | strings | length > 30' /tmp/login-after-recreate.json
+
+      - name: Clean up integration stack
         if: always()
-        run: docker compose --env-file .env -f docker-compose.deploy.yml down -v --remove-orphans
+        run: docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml down -v --remove-orphans
 
-      - name: Build Spring Boot image
+      - name: Build production Docker images independently
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./momo-backend
           push: false
 
-      - name: Build React image
+      - name: Build frontend production image independently
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./momo-frontend
@@ -136,7 +204,7 @@ jobs:
           build-args: |
             REACT_APP_API_BASE_URL=
 
-      - name: Build FastAPI RAG image
+      - name: Build RAG production image independently
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./MOMO-RAG
