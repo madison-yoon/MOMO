@@ -41,6 +41,9 @@ case "$RAG_ENABLED" in
     exit 1
     ;;
 esac
+# Keep Docker Compose interpolation aligned with the validated .env value even
+# when the operator's interactive shell exports a conflicting variable.
+export RAG_ENABLED
 case "$EC2_PROFILE" in
   micro|standard) ;;
   *)
