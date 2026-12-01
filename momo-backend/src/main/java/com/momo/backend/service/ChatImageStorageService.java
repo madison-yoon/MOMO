@@ -82,6 +82,7 @@ public class ChatImageStorageService {
             }
             ImageFormat format = detectAndValidate(bytes);
             String imageId = UUID.randomUUID().toString();
+            String fileName = imageId + format.extension();
             Path destination = resolve(imageId, format.extension());
             checkStorageCapacity(bytes.length);
             Path temporary = Files.createTempFile(imageDirectory, "upload-", ".tmp");
