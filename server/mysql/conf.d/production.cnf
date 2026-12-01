@@ -1,0 +1,14 @@
+[mysqld]
+# Conservative defaults for a single small EC2 instance.
+innodb_buffer_pool_size=96M
+innodb_redo_log_capacity=64M
+innodb_log_buffer_size=8M
+max_connections=40
+thread_cache_size=8
+table_open_cache=256
+tmp_table_size=16M
+max_heap_table_size=16M
+sort_buffer_size=1M
+join_buffer_size=256K
+read_buffer_size=128K
+read_rnd_buffer_size=256K
