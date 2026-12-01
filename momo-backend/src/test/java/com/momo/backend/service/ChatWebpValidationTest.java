@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 @ActiveProfiles("test")
 class ChatWebpValidationTest {
-    @TempDir static Path directory;
+    private static final Path directory = Path.of(System.getProperty("java.io.tmpdir"), "momo-chat-webp-test");
     @Autowired ChatImageStorageService service;
     @Autowired ChatImageRepository images;
     @Autowired UserRepository users;
@@ -48,6 +48,7 @@ class ChatWebpValidationTest {
 
     @BeforeEach
     void reset() throws Exception {
+        Files.createDirectories(directory);
         images.deleteAll();
         try (var paths = Files.walk(directory)) {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
