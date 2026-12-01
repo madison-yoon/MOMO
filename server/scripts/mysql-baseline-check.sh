@@ -6,7 +6,12 @@ set -eu
 : "${MYSQL_DATABASE:?MYSQL_DATABASE is required}"
 
 export MYSQL_PWD="$MYSQL_PASSWORD"
-TABLE_COUNT="$(mysql --protocol=tcp -h 127.0.0.1 -u"$MYSQL_USER" "$MYSQL_DATABASE" --batch --skip-column-names -e "
+
+mysql_query() {
+  mysql --protocol=tcp -h 127.0.0.1 -u"$MYSQL_USER" "$MYSQL_DATABASE" --batch --skip-column-names -e "$1"
+}
+
+TABLE_COUNT="$(mysql_query "
 SELECT COUNT(*)
 FROM information_schema.tables
 WHERE table_schema = DATABASE()
@@ -20,4 +25,23 @@ if [ "$TABLE_COUNT" != "3" ]; then
   exit 1
 fi
 
-echo "DB baseline 사전검사 통과: 기존 MOMO 핵심 테이블 3개 확인"
+CORE_COLUMN_COUNT="$(mysql_query "
+SELECT COUNT(DISTINCT CONCAT(table_name, '.', column_name))
+FROM information_schema.columns
+WHERE table_schema = DATABASE()
+  AND (
+    (table_name = 'users' AND column_name IN ('user_id', 'login_id', 'password_hash', 'nickname'))
+    OR
+    (table_name = 'reviews' AND column_name IN ('review_id', 'user_id', 'movie_code', 'title', 'content', 'created_at', 'updated_at'))
+    OR
+    (table_name = 'movies' AND column_name IN ('movie_code', 'title'))
+  )
+")"
+
+if [ "$CORE_COLUMN_COUNT" != "13" ]; then
+  echo "DB baseline 사전검사 실패: users/reviews/movies의 핵심 컬럼 13개가 모두 확인되지 않았습니다." >&2
+  echo "다른 스키마나 오래된 데이터베이스일 수 있으므로 baseline을 적용하지 않습니다." >&2
+  exit 1
+fi
+
+echo "DB baseline 사전검사 통과: MOMO 핵심 테이블과 필수 컬럼 13개 확인"
