@@ -238,7 +238,18 @@ jobs:
           sed -i 's/^RAG_ENABLED=.*/RAG_ENABLED=true/' .env
           sed -i 's/^RAG_ENGINE=.*/RAG_ENGINE=stub/' .env
           COMPOSE_MICRO="docker compose -p momo-micro --profile rag --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml"
-          $COMPOSE_MICRO up -d --build --wait --wait-timeout 360 mysql rag
+          if ! $COMPOSE_MICRO up -d --build --wait --wait-timeout 360 mysql rag; then
+            echo "Micro MySQL/RAG container state:"
+            for SERVICE in mysql rag; do
+              CID="$($COMPOSE_MICRO ps -aq "$SERVICE" | head -n1)"
+              if [[ -n "$CID" ]]; then
+                docker inspect -f 'service='$SERVICE' status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' "$CID"
+              fi
+            done
+            echo "Micro MySQL/RAG logs:"
+            $COMPOSE_MICRO logs --no-color --tail=300 mysql rag || true
+            exit 1
+          fi
           $COMPOSE_MICRO exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot "$MYSQL_DATABASE"' < server/scripts/mysql-baseline-fixture.sql
           $COMPOSE_MICRO exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
           if ! $COMPOSE_MICRO up -d --no-deps --build --wait --wait-timeout 300 backend; then
@@ -259,11 +270,11 @@ jobs:
           FRONTEND_CID="$($COMPOSE_MICRO ps -q frontend)"
           RAG_CID="$($COMPOSE_MICRO ps -q rag)"
           test -n "$MYSQL_CID" && test -n "$BACKEND_CID" && test -n "$FRONTEND_CID" && test -n "$RAG_CID"
-          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$MYSQL_CID")" = "201326592"
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$MYSQL_CID")" = "234881024"
           test "$(docker inspect -f '{{.HostConfig.Memory}}' "$BACKEND_CID")" = "402653184"
           test "$(docker inspect -f '{{.HostConfig.Memory}}' "$FRONTEND_CID")" = "50331648"
           test "$(docker inspect -f '{{.HostConfig.Memory}}' "$RAG_CID")" = "201326592"
-          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$MYSQL_CID")" = "335544320"
+          test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$MYSQL_CID")" = "369098752"
           test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$BACKEND_CID")" = "536870912"
           test "$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$RAG_CID")" = "335544320"
           test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$BACKEND_CID")" = "true"
