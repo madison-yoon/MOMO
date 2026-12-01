@@ -15,6 +15,9 @@ services:
       # test 프로파일은 Firebase SDK 초기화를 제외하며 외부 연동 자격증명을 사용하지 않는다.
       SPRING_PROFILES_ACTIVE: test
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
+      SPRING_FLYWAY_BASELINE_VERSION: "20261130"
       RAG_ENABLED: "true"
       MOMO_CATALOG_SYNC_ENABLED: "false"
       MOMO_CATALOG_ENRICHMENT_ENABLED: "false"
