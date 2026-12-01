@@ -87,4 +87,32 @@ WHERE table_schema = DATABASE() AND table_name = 'movies'
   AND is_nullable = 'NO' AND column_default = '0'
 "
 
+assert_schema "chat_messages persistence" "
+SELECT IF(COUNT(*) = 7, 1, 0)
+FROM information_schema.columns
+WHERE table_schema = DATABASE() AND table_name = 'chat_messages'
+  AND column_name IN ('message_id', 'user_id', 'nickname', 'profile_image_available', 'content', 'created_at', 'message_type', 'image_id')
+"
+
+assert_schema "chat_images persistence" "
+SELECT IF(COUNT(*) = 7, 1, 0)
+FROM information_schema.columns
+WHERE table_schema = DATABASE() AND table_name = 'chat_images'
+  AND column_name IN ('image_id', 'owner_id', 'file_name', 'content_type', 'created_at', 'attached', 'deletion_pending')
+"
+
+assert_schema "chat_messages retention indexes" "
+SELECT IF(COUNT(DISTINCT index_name) = 2, 1, 0)
+FROM information_schema.statistics
+WHERE table_schema = DATABASE() AND table_name = 'chat_messages'
+  AND index_name IN ('ix_chat_messages_user_message', 'ix_chat_messages_created_message')
+"
+
+assert_schema "chat_images owner and retry indexes" "
+SELECT IF(COUNT(DISTINCT index_name) = 2, 1, 0)
+FROM information_schema.statistics
+WHERE table_schema = DATABASE() AND table_name = 'chat_images'
+  AND index_name IN ('ix_chat_images_owner_created', 'ix_chat_images_pending_deletion')
+"
+
 echo "DB 필수 스키마 검증 통과"
