@@ -54,7 +54,7 @@ public class ChatImageStorageService {
 
     @Autowired
     public ChatImageStorageService(
-            @Value("${momo.storage.chat-image-dir:${user.home}/momo-data/chat-images}") String directory,
+            @Value("${momo.storage.chat-image-dir:./momo-data/chat-images}") String directory,
             ChatImageRepository images) {
         this(directory, images, Clock.systemUTC());
     }
