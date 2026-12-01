@@ -86,6 +86,13 @@ dependencies {
 // JUnit 테스트 실행 설정
 tasks.named('test') {
     useJUnitPlatform()
+    testLogging {
+        events "failed"
+        exceptionFormat "full"
+        showExceptions true
+        showCauses true
+        showStackTraces true
+    }
 }
 
 // Windows 명령어 길이 제한(Error 206) 우회
