@@ -60,7 +60,7 @@ chmod 600 .env
 .env.example을 .env로 복사하고 아래 값을 실제 운영 환경에 맞게 설정한다.
 
 필수:
-- DB_USERNAME: MySQL 애플리케이션 계정 이름
+- DB_USERNAME: MySQL 애플리케이션 계정 이름(root 금지; MySQL 초기화 시 생성되는 전용 계정 사용)
 - DB_PASSWORD: 강력하고 고유한 MySQL 애플리케이션 비밀번호
 - MYSQL_ROOT_PASSWORD: 별도의 강력한 MySQL root 비밀번호
 - MYSQL_DATABASE: 기본 momo_db
