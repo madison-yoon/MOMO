@@ -44,7 +44,7 @@ dependencies {
     implementation 'com.google.cloud:google-cloud-storage'
 
     // API 문서
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
 
     // 데이터베이스 마이그레이션
 
