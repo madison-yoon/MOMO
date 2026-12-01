@@ -16,7 +16,6 @@ import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /** 공용 채팅의 DB 영속화, 입력 검증, 속도 제한, 본인 삭제를 담당한다. */
 @Service
@@ -35,7 +34,7 @@ public class ChatMessageService {
     private final ChatMessageRepository messages;
 
     // 단일 EC2 인스턴스의 짧은 요청 제한만 메모리에 둔다. 메시지·소유권·이력은 MySQL에 저장한다.
-    private final Map<Long, Deque<Long>> memberSendTimes = new ConcurrentHashMap<>();
+    private final Map<Long, Deque<Long>> memberSendTimes = new java.util.HashMap<>();
 
     /** 검증된 회원 정보로만 작성자를 구성하고, 허용된 메시지를 영속 저장한다. */
     @Transactional
@@ -171,25 +170,24 @@ public class ChatMessageService {
 
     private void enforceRateLimit(Long userId) {
         long now = System.nanoTime();
-        Deque<Long> sendTimes = memberSendTimes.computeIfAbsent(userId, ignored -> new ArrayDeque<>());
-        synchronized (sendTimes) {
-            while (!sendTimes.isEmpty() && now - sendTimes.peekFirst() >= RATE_WINDOW_NANOS) {
-                sendTimes.removeFirst();
-            }
-            if (sendTimes.size() >= MAX_MESSAGES_PER_WINDOW) {
-                throw new ChatRuleViolationException("RATE_LIMITED", "최근 3초 동안 최대 3개 메시지만 보낼 수 있습니다.");
-            }
-            sendTimes.addLast(now);
-        }
 
-        // 사용이 끝난 회원별 버킷은 제거하여 장기 실행 시 메모리가 누적되지 않게 한다.
+        // 모든 회원 버킷에서 만료된 시각을 함께 제거한다. 메시지가 더 이상 오지 않는 계정도
+        // 다음 요청 때 정리되므로 장기간 실행해도 회원별 제한 상태가 무한히 누적되지 않는다.
         Iterator<Map.Entry<Long, Deque<Long>>> iterator = memberSendTimes.entrySet().iterator();
         while (iterator.hasNext()) {
-            Map.Entry<Long, Deque<Long>> entry = iterator.next();
-            Deque<Long> times = entry.getValue();
-            synchronized (times) {
-                if (times.isEmpty()) memberSendTimes.remove(entry.getKey(), times);
+            Deque<Long> times = iterator.next().getValue();
+            while (!times.isEmpty() && now - times.peekFirst() >= RATE_WINDOW_NANOS) {
+                times.removeFirst();
+            }
+            if (times.isEmpty()) {
+                iterator.remove();
             }
         }
+
+        Deque<Long> sendTimes = memberSendTimes.computeIfAbsent(userId, ignored -> new ArrayDeque<>());
+        if (sendTimes.size() >= MAX_MESSAGES_PER_WINDOW) {
+            throw new ChatRuleViolationException("RATE_LIMITED", "최근 3초 동안 최대 3개 메시지만 보낼 수 있습니다.");
+        }
+        sendTimes.addLast(now);
     }
 }
