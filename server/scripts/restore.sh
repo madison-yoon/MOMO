@@ -65,6 +65,11 @@ EC2_PROFILE="$(read_env MOMO_EC2_PROFILE)"
 EC2_PROFILE="${EC2_PROFILE:-micro}"
 RAG_ENABLED="$(read_env RAG_ENABLED)"
 RAG_ENABLED="${RAG_ENABLED:-false}"
+case "$EC2_PROFILE" in micro|standard) ;; *) echo "MOMO_EC2_PROFILE은 micro 또는 standard만 허용합니다." >&2; exit 1 ;; esac
+if [[ "$EC2_PROFILE" == "micro" && "$RAG_ENABLED" == "true" ]]; then
+  echo "micro 프로파일에서는 RAG를 실행할 수 없습니다." >&2
+  exit 1
+fi
 
 compose_files=(-f "$APP_DIR/docker-compose.deploy.yml")
 if [[ "$EC2_PROFILE" == "micro" ]]; then
