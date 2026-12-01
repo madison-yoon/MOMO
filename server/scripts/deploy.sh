@@ -45,9 +45,9 @@ esac
 # when the operator's interactive shell exports a conflicting variable.
 export RAG_ENABLED
 case "$EC2_PROFILE" in
-  micro|standard) ;;
+  micro) ;;
   *)
-    echo "MOMO_EC2_PROFILE은 micro 또는 standard만 허용합니다." >&2
+    echo "이 배포의 EC2 인스턴스 목표는 t3.micro로 고정되어 있습니다. MOMO_EC2_PROFILE=micro만 허용합니다." >&2
     exit 1
     ;;
 esac
