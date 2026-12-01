@@ -53,7 +53,7 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-운영 환경 파일은 저장소 루트의 .env에만 둔다. 실제 비밀번호와 토큰은 편집기로 서버에서 직접 입력하고 출력하거나 공유하지 않는다.
+운영 환경 파일은 저장소 루트의 .env에만 둔다. 실제 비밀번호와 토큰은 편집기로 서버에서 직접 입력하고 출력하거나 공유하지 않는다. 값은 공백이나 따옴표 없이 `KEY=value` 형식으로 입력한다. DB_PASSWORD, MYSQL_ROOT_PASSWORD, SERVICE_TOKEN은 `openssl rand -hex 32`로 생성할 수 있고, 신규 JWT_SECRET은 Base64 문자열을 요구하므로 `openssl rand -base64 48`로 생성한다. 이미 운영 토큰이 있다면 JWT_SECRET을 바꾸지 않는다.
 
 ## 4. 운영 환경변수
 
