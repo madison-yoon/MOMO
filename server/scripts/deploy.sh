@@ -52,6 +52,22 @@ if [[ -n "$CURRENT_SHA" && ! "$CURRENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
   echo "배포 상태 파일의 CURRENT_SHA 형식이 올바르지 않습니다." >&2
   exit 1
 fi
+
+DDL_AUTO="$(read_env SPRING_JPA_HIBERNATE_DDL_AUTO)"
+if [[ -n "$DDL_AUTO" && "$DDL_AUTO" != "validate" ]]; then
+  echo "운영 배포에서는 SPRING_JPA_HIBERNATE_DDL_AUTO=validate만 허용합니다." >&2
+  exit 1
+fi
+export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
+
+WEB_PORT="$(read_env WEB_PORT)"
+WEB_PORT="${WEB_PORT:-80}"
+if [[ ! "$WEB_PORT" =~ ^[0-9]{1,5}$ ]] || (( WEB_PORT < 1 || WEB_PORT > 65535 )); then
+  echo ".env의 WEB_PORT 값이 올바르지 않습니다." >&2
+  exit 1
+fi
+LOCAL_HTTP_URL="http://127.0.0.1:$WEB_PORT"
+
 if [[ "$HTTPS_ENABLED" == "true" ]]; then
   if [[ ! -f "$APP_DIR/nginx/https.conf" ]]; then
     echo "HTTPS 설정 파일이 없습니다. render-https-config.sh를 먼저 실행하세요." >&2
@@ -116,8 +132,8 @@ if ! dc up -d --wait --wait-timeout 180 mysql; then
   echo "MySQL이 healthy 상태가 아닙니다. 백엔드 배포를 중단합니다." >&2
   exit 1
 fi
-if ! dc exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_PASSWORD"; tables=$(mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" -Nse "SHOW TABLES" 2>/dev/null | wc -l); test "$tables" -gt 0'; then
-  echo "운영 DB에 테이블이 없습니다. 기존 DB 덤프를 복원하거나 스키마 마이그레이션을 완료한 뒤 다시 배포하세요." >&2
+if ! dc exec -T mysql sh /usr/local/bin/mysql-schema-check.sh; then
+  echo "운영 DB 필수 스키마 검증에 실패했습니다. 로그에 표시된 컬럼·제약조건을 확인하고 백업 후 수동 마이그레이션을 진행하세요." >&2
   exit 1
 fi
 
@@ -127,13 +143,14 @@ if ! dc up -d --wait --wait-timeout 300; then
   exit 1
 fi
 
-if ! curl -fsS --retry 5 --retry-delay 3 --retry-connrefused --max-time 15 "$PUBLIC_URL/" -o /dev/null; then
-  echo "홈페이지 스모크 테스트 실패." >&2
+# 로드 밸런서·공인 IP·NAT hairpin 동작에 의존하지 않고 EC2 로컬 Nginx 진입점을 검사한다.
+if ! curl -fsS --retry 5 --retry-delay 3 --retry-connrefused --max-time 15 "$LOCAL_HTTP_URL/" -o /dev/null; then
+  echo "로컬 Nginx 홈페이지 스모크 테스트 실패: $LOCAL_HTTP_URL" >&2
   restore_last_good || true
   exit 1
 fi
-if ! curl -fsS --retry 5 --retry-delay 3 --retry-connrefused --max-time 15 "$PUBLIC_URL/api/auth/exists/id/momo-deploy-health-check" -o /dev/null; then
-  echo "Spring API 스모크 테스트 실패." >&2
+if ! curl -fsS --retry 5 --retry-delay 3 --retry-connrefused --max-time 15 "$LOCAL_HTTP_URL/api/auth/exists/id/momo-deploy-health-check" -o /dev/null; then
+  echo "Nginx → Spring API 스모크 테스트 실패: $LOCAL_HTTP_URL/api" >&2
   restore_last_good || true
   exit 1
 fi
