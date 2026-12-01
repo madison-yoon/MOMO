@@ -41,7 +41,7 @@ services:
       retries: 12
       start_period: 30s
     networks:
-      - momo-internal
+      - momo-app
 
   mysql:
     image: mysql:8.4
@@ -70,7 +70,7 @@ services:
       start_period: 40s
     mem_limit: 768m
     networks:
-      - momo-internal
+      - momo-data
 
   backend:
     image: ${MOMO_BACKEND_IMAGE:-ghcr.io/madison-yoon/momo-backend:release}
@@ -137,6 +137,13 @@ services:
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65.0 -Dfile.encoding=UTF-8"
       TZ: Asia/Seoul
     mem_limit: 1536m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - momo-posters:/app/momo-data/posters
       - momo-chat-images:/app/momo-data/chat-images
@@ -148,7 +155,8 @@ services:
       retries: 18
       start_period: 120s
     networks:
-      - momo-internal
+      - momo-app
+      - momo-data
 
   frontend:
     image: ${MOMO_FRONTEND_IMAGE:-ghcr.io/madison-yoon/momo-frontend:release}
@@ -162,23 +170,32 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "${WEB_PORT:-80}:80"
+      - "${WEB_PORT:-80}:8080"
     volumes:
       - ${NGINX_CONFIG_FILE:-./nginx/default.conf}:/etc/nginx/conf.d/default.conf:ro
       - ./server/certbot-webroot:/var/www/certbot:ro
     mem_limit: 128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 10s
     networks:
-      - momo-internal
+      - momo-app
 
 networks:
-  momo-internal:
+  # Frontend/backend/RAG traffic only. MySQL is deliberately absent from this network.
+  momo-app:
     driver: bridge
+  # Internal-only DB network: no default gateway or host-published database port.
+  momo-data:
+    driver: bridge
+    internal: true
 
 volumes:
   momo-mysql-data:
