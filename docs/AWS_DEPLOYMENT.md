@@ -95,7 +95,7 @@ EC2 메모리 프로파일:
 - 실제 Atlas/OpenAI RAG를 켤 때: RAG_ENABLED=true, RAG_ENGINE=atlas, RAG_MAX_WORKER_THREADS=2
 - RAG 활성 시 배포 스크립트가 Compose의 rag 프로파일을 켜고 FastAPI healthcheck가 통과해야 백엔드 배포를 진행한다.
 
-micro 프로파일은 Swap이 최소 512 MiB 이상이어야 배포를 허용한다. 권장값은 1 GiB다. Docker 그룹 권한 적용을 위해 재접속한 뒤 다음을 실행한다.
+micro 프로파일은 활성 Swap이 최소 512 MiB 이상이어야 배포를 허용하며, RAG_ENABLED=true인 경우에는 1 GiB 이상을 필수로 검사한다. 기본 설정 스크립트는 기존 EBS 루트 볼륨에 1 GiB swapfile을 만든다. Docker 그룹 권한 적용을 위해 재접속한 뒤 다음을 실행한다.
 
 ```bash
 cd /opt/momo
