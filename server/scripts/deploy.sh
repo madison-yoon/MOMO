@@ -79,6 +79,7 @@ fi
 CURRENT_SHA=""
 LAST_GOOD_EC2_PROFILE=""
 LAST_GOOD_RAG_ENABLED=""
+LAST_GOOD_RAG_ENGINE=""
 LAST_GOOD_HTTPS_ENABLED=""
 read_state() {
   local key="$1"
@@ -88,12 +89,14 @@ if [[ -f "$STATE_FILE" ]]; then
   CURRENT_SHA="$(read_state CURRENT_SHA)"
   LAST_GOOD_EC2_PROFILE="$(read_state CURRENT_EC2_PROFILE)"
   LAST_GOOD_RAG_ENABLED="$(read_state CURRENT_RAG_ENABLED)"
+  LAST_GOOD_RAG_ENGINE="$(read_state CURRENT_RAG_ENGINE)"
   LAST_GOOD_HTTPS_ENABLED="$(read_state CURRENT_HTTPS_ENABLED)"
 fi
 # Older state files stored only the SHA. Preserve their current deployment mode
 # as the safest available rollback assumption.
 LAST_GOOD_EC2_PROFILE="${LAST_GOOD_EC2_PROFILE:-$EC2_PROFILE}"
 LAST_GOOD_RAG_ENABLED="${LAST_GOOD_RAG_ENABLED:-$RAG_ENABLED}"
+LAST_GOOD_RAG_ENGINE="${LAST_GOOD_RAG_ENGINE:-$RAG_ENGINE}"
 LAST_GOOD_HTTPS_ENABLED="${LAST_GOOD_HTTPS_ENABLED:-$HTTPS_ENABLED}"
 
 if [[ ! "$PUBLIC_URL" =~ ^https?://[^[:space:]]+$ ]]; then
@@ -183,6 +186,7 @@ restore_last_good() {
   fi
 
   export RAG_ENABLED="$LAST_GOOD_RAG_ENABLED"
+  export RAG_ENGINE="$LAST_GOOD_RAG_ENGINE"
   if [[ "$LAST_GOOD_RAG_ENABLED" == "true" ]]; then
     export COMPOSE_PROFILES=rag
   else
