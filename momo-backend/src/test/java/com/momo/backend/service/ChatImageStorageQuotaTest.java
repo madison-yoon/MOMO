@@ -43,7 +43,7 @@ import static org.mockito.Mockito.*;
 })
 @ActiveProfiles("test")
 class ChatImageStorageQuotaTest {
-    @TempDir static Path directory;
+    private static final Path directory = Path.of(System.getProperty("java.io.tmpdir"), "momo-chat-image-quota-test");
 
     @DynamicPropertySource
     static void storage(DynamicPropertyRegistry registry) {
@@ -55,6 +55,7 @@ class ChatImageStorageQuotaTest {
 
     @BeforeEach
     void reset() throws Exception {
+        Files.createDirectories(directory);
         images.deleteAll();
         try (var paths = Files.walk(directory)) {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
