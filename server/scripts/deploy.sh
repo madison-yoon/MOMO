@@ -133,18 +133,31 @@ if ! dc pull; then
   exit 1
 fi
 
-# Start the persistent database first and refuse to deploy the app onto an empty schema.
+# Start the persistent database and verify its identity before any migration runs.
 if ! dc up -d --wait --wait-timeout 180 mysql; then
   echo "MySQL이 healthy 상태가 아닙니다. 백엔드 배포를 중단합니다." >&2
   exit 1
 fi
-if ! dc exec -T mysql sh /usr/local/bin/mysql-schema-check.sh; then
-  echo "운영 DB 필수 스키마 검증에 실패했습니다. 로그에 표시된 컬럼·제약조건을 확인하고 백업 후 수동 마이그레이션을 진행하세요." >&2
+if ! dc exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh; then
+  echo "기존 MOMO DB가 확인되지 않았습니다. 기존 momo_db 덤프를 복원한 뒤 다시 배포하세요." >&2
   exit 1
 fi
 
-if ! dc up -d --wait --wait-timeout 300; then
-  echo "서비스 healthcheck 실패." >&2
+# Spring Boot runs Flyway migrations before Hibernate validate. No update/create is allowed.
+if ! dc up -d --wait --wait-timeout 300 backend; then
+  echo "백엔드 기동 또는 Flyway 마이그레이션/ Hibernate 스키마 검증 실패." >&2
+  restore_last_good || true
+  exit 1
+fi
+if ! dc exec -T mysql sh /usr/local/bin/mysql-schema-check.sh; then
+  echo "Flyway 적용 후 필수 DB 스키마 검증에 실패했습니다. 이전 버전으로 롤백하고 원인을 확인하세요." >&2
+  restore_last_good || true
+  exit 1
+fi
+
+# Only expose Nginx after the API and database are healthy.
+if ! dc up -d --wait --wait-timeout 180; then
+  echo "프런트엔드 또는 전체 서비스 healthcheck 실패." >&2
   restore_last_good || true
   exit 1
 fi
