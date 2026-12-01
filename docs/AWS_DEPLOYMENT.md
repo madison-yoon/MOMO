@@ -4,25 +4,25 @@
 
 - AWS 리전: 서울(ap-northeast-2)
 - OS: Ubuntu Server 24.04 LTS, x86_64
-- EC2 선택: 계정의 Free Tier 자격에 따라 t3.micro(2 vCPU / 1 GiB) 또는 t3.small(2 vCPU / 2 GiB), gp3 30 GiB
+- EC2 선택: **t3.micro(2 vCPU / 1 GiB) 고정**, gp3 30 GiB. 다른 인스턴스 유형으로 변경하지 않는다.
 - 저사양 micro 모드는 Spring Boot·MySQL·비루트 Nginx만 실행하고 RAG 컨테이너는 비활성화한다.
-- standard 모드는 2 GiB 이상 메모리를 전제로 하며 필요할 때 FastAPI RAG를 추가로 실행한다.
+- 이 배포 목표에서는 standard 프로파일을 사용하지 않는다. t3.micro 자원 한도 안에서만 운영한다.
 - 외부 공개: Nginx 컨테이너만 호스트 TCP 80을 공개 (HTTPS 사용 시 443 추가)
 - 데이터: MySQL, 포스터, 채팅 이미지를 각각 Docker named volume에 보존
 - 도메인이 준비되기 전에는 공인 IPv4 + HTTP를 사용한다. 도메인 연결 전에는 HTTPS와 소셜 OAuth 운영 콜백을 완료할 수 없다.
 
 ### Free Tier와 메모리 적합성
 
-AWS Free Tier는 계정 생성일과 플랜에 따라 달라진다. 2025-07-15 이전 생성 계정의 기존 12개월 EC2 혜택은 계정 생성 후 12개월까지만 유효하며, 2026-12-01 현재 해당 구간에 새로 진입할 수 있는 계정은 없다. 2025-07-15 이후 신규 고객은 Free Plan 또는 Paid Plan을 선택하며, Free Plan은 생성 후 6개월 또는 크레딧 소진 시점 중 먼저 도달한 때 종료된다. EC2 Free Tier eligible 인스턴스는 t3.micro 외에 t3.small도 포함될 수 있지만, 기존 계정이라는 이유만으로 새 Free Plan이나 가입 크레딧이 부여되지는 않는다. 기존 AWS 계정의 실제 플랜·크레딧 잔액·Free Tier 사용 가능량과 EC2 생성 화면의 Free tier eligible 표시를 확인한 뒤 인스턴스 유형을 선택한다. Free Plan 종료 후 계속 사용할 경우 Paid Plan 전환이 필요할 수 있다.
+AWS Free Tier는 계정 생성일과 플랜에 따라 달라진다. 2025-07-15 이전 생성 계정의 기존 12개월 EC2 혜택은 계정 생성 후 12개월까지만 유효하며, 2026-12-01 현재 해당 구간에 새로 진입할 수 있는 계정은 없다. 2025-07-15 이후 신규 고객은 Free Plan 또는 Paid Plan을 선택하며, Free Plan은 생성 후 6개월 또는 크레딧 소진 시점 중 먼저 도달한 때 종료된다. 이 프로젝트의 인스턴스 유형은 t3.micro로 고정한다. 무료 적용 여부는 AWS 계정의 실제 플랜·크레딧 잔액·Free Tier 사용 가능량과 EC2 생성 화면의 Free tier eligible 표시를 확인한다. Free Plan 종료 후 계속 사용할 경우 Paid Plan 전환이 필요할 수 있다.
 
 | 프로파일 | 인스턴스 메모리 | Compose | RAG | 용도 |
 |---|---:|---|---|---|
 | micro | 1 GiB급 | docker-compose.micro.yml 적용 | 비활성화 | 무료 소형 인스턴스 저동시성 검증/데모 |
-| standard | 최소 2 GiB | 기본 운영 Compose | 선택 활성화 | RAG를 포함한 포트폴리오 전체 기능 |
+| (사용 안 함) | - | - | - | 인스턴스 유형 변경 금지 |
 
-micro는 서비스 전체 기능을 동일하게 제공하는 프로파일이 아니다. 1 GiB에서는 RAG FastAPI 프로세스를 함께 실행하지 않으며 RAG 질의는 비활성 상태로 남는다. Atlas/OpenAI를 포함한 전체 MOMO 기능을 같은 서버에서 실행하려면 standard 프로파일과 2 GiB 이상 메모리를 확보한다. t3.small이 실제 계정에 Free Tier eligible로 표시되지 않으면 전체 RAG 기능을 무료라고 가정하지 않는다.
+micro는 서비스 전체 기능을 동일하게 제공하는 프로파일이 아니다. 1 GiB에서는 RAG FastAPI 프로세스를 함께 실행하지 않으며 RAG 질의는 비활성 상태로 남는다. RAG FastAPI 컨테이너는 t3.micro에서 실행하지 않는다. RAG 기능은 비활성화 상태로 두며, 이를 이유로 인스턴스 유형을 변경하지 않는다.
 
-t3.micro는 1 GiB이므로 micro 모드에서만 실행한다. 1 GiB Swap은 OOM 위험을 낮추는 비상 버퍼이며 실제 RAM을 대체하지 않는다. Swap 사용률이 지속해서 높으면 서비스 지연·디스크 I/O가 증가하므로 더 큰 인스턴스가 필요하다. T3의 Unlimited 모드는 CPU 크레딧 초과 요금이 발생할 수 있으므로 EC2 생성 시 Credit specification을 확인한다. 계정과 비용 조건을 확인하지 않은 상태에서는 무료라고 단정하지 않는다.
+t3.micro는 1 GiB이므로 micro 모드에서만 실행한다. 1 GiB Swap은 OOM 위험을 낮추는 비상 버퍼이며 실제 RAM을 대체하지 않는다. Swap 사용률이 지속해서 높으면 서비스 지연·디스크 I/O가 증가한다. 이 경우 기능 및 동시성 설정을 재검토하고 사용자에게 먼저 보고하며, 인스턴스 유형은 변경하지 않는다. T3의 Unlimited 모드는 CPU 크레딧 초과 요금이 발생할 수 있으므로 EC2 생성 시 Credit specification을 확인한다. 계정과 비용 조건을 확인하지 않은 상태에서는 무료라고 단정하지 않는다.
 
 t3 계열을 선택할 경우 EC2 생성 화면의 Credit specification은 비용 상한을 우선해 Standard로 지정한다. T3는 기본적으로 Unlimited로 시작하며, 장시간 기준 CPU 사용률을 초과하면 잉여 CPU 크레딧 요금이 추가될 수 있다. Standard에서는 크레딧이 소진되면 CPU 성능이 제한되지만 예기치 않은 Unlimited 잉여 크레딧 비용은 방지할 수 있다.
  
@@ -88,8 +88,8 @@ chmod 600 .env
 
 EC2 메모리 프로파일:
 - 1 GiB급 인스턴스: MOMO_EC2_PROFILE=micro, RAG_ENABLED=false
-- 2 GiB 이상 인스턴스: MOMO_EC2_PROFILE=standard
-- RAG를 실행할 standard 인스턴스: RAG_ENABLED=true. 배포 스크립트가 RAG Compose profile을 자동 활성화한다.
+- 이 배포에서는 MOMO_EC2_PROFILE=micro만 허용한다.
+- RAG: RAG_ENABLED=false 고정. t3.micro에서 RAG 컨테이너를 시작하지 않는다.
 
 micro 프로파일은 Swap이 최소 512 MiB 이상이어야 배포를 허용한다. 권장값은 1 GiB다. Docker 그룹 권한 적용을 위해 재접속한 뒤 다음을 실행한다.
 
@@ -122,7 +122,7 @@ sudo rm -f /tmp/firebase-service-account.json
 
 Git에 커밋하거나 채팅에 붙여넣지 않는다.
 
-RAG를 실제 Atlas/OpenAI로 운영하려면 MOMO_EC2_PROFILE=standard, RAG_ENGINE=atlas, RAG_ENABLED=true, OPENAI_API_KEY, MONGODB_URI를 설정하고 Atlas 벡터 인덱스 및 네트워크 접근을 확인한다. 배포 스크립트는 RAG_ENABLED=true일 때 Compose의 rag 프로파일을 활성화한다. 1 GiB micro 프로파일에서는 RAG 활성화를 거부한다. RAG를 아직 구성하지 않았다면 RAG_ENGINE=stub, RAG_ENABLED=false로 배포한다. SERVICE_TOKEN은 RAG가 비활성화돼 있어도 .env 및 Compose 설정에 값이 있어야 한다.
+t3.micro 배포에서는 RAG_ENABLED=false를 유지한다. RAG 컨테이너를 별도 실행하거나 인스턴스 유형을 상향하지 않는다. RAG 기능을 사용하지 않는 상태에서도 나머지 핵심 서비스가 정상 운영되는지 검증한다. RAG를 아직 구성하지 않았다면 RAG_ENGINE=stub, RAG_ENABLED=false로 배포한다. SERVICE_TOKEN은 RAG가 비활성화돼 있어도 .env 및 Compose 설정에 값이 있어야 한다.
 
 카카오/네이버/Google OAuth redirect URI는 도메인 및 HTTPS를 설정한 뒤 각 제공자 콘솔과 .env를 동일하게 갱신한다. 공인 IP HTTP 환경에서는 소셜 로그인이 제공자 정책에 의해 거절될 수 있다.
 
