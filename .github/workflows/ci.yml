@@ -137,7 +137,7 @@ jobs:
           $COMPOSE exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
           $COMPOSE up -d --no-deps --wait --wait-timeout 300 backend
           $COMPOSE exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
-          $COMPOSE exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; test "$(mysql -uroot "$MYSQL_DATABASE" -Nse "SELECT COUNT(*) FROM flyway_schema_history WHERE version = \\\'20261201\\\' AND success = 1")" = "1"'
+          $COMPOSE exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; test "$(mysql -uroot "$MYSQL_DATABASE" -Nse "SELECT COUNT(*) FROM flyway_schema_history WHERE version = 20261201 AND success = 1")" = "1"'
 
       - name: Start Nginx only after the migrated backend is healthy
         run: |
