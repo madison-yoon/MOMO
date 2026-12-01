@@ -91,7 +91,7 @@ class ApiCallTraceTest {
 
     @Test void configuredAsyncExecutorPropagatesOnlyRequestIdentity() throws Exception {
         var executor = (org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor)
-                new com.momo.backend.config.AsyncConfig().posterEnsureTaskExecutor();
+                new com.momo.backend.config.AsyncConfig().posterEnsureTaskExecutor(2, 200);
         try (var http = ApiCallTrace.open(ApiCallTrace.Source.HTTP)) {
             String id = http.context().requestId();
             String child = executor.submit(() -> {
