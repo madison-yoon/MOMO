@@ -28,7 +28,23 @@ read_env() {
 HTTPS_ENABLED="$(read_env MOMO_HTTPS_ENABLED)"
 PUBLIC_URL="$(read_env MOMO_PUBLIC_URL)"
 DOMAIN="$(read_env MOMO_DOMAIN)"
+EC2_PROFILE="$(read_env MOMO_EC2_PROFILE)"
+EC2_PROFILE="${EC2_PROFILE:-micro}"
+RAG_ENABLED="$(read_env RAG_ENABLED)"
+RAG_ENABLED="${RAG_ENABLED:-false}"
 FIREBASE_HOST_PATH="$(read_env FIREBASE_CREDENTIALS_HOST_PATH)"
+
+case "$EC2_PROFILE" in
+  micro|standard) ;;
+  *)
+    echo "MOMO_EC2_PROFILE은 micro 또는 standard만 허용합니다." >&2
+    exit 1
+    ;;
+esac
+if [[ "$RAG_ENABLED" == "true" && "$EC2_PROFILE" == "micro" ]]; then
+  echo "1 GiB micro 프로파일에서는 RAG 컨테이너를 실행하지 않습니다. RAG가 필요하면 2 GiB 이상 standard 프로파일을 사용하세요." >&2
+  exit 1
+fi
 if [[ -z "$FIREBASE_HOST_PATH" ]]; then
   FIREBASE_HOST_PATH="./momo-backend/config/firebase-service-account.json"
 fi
@@ -92,8 +108,18 @@ if ! flock -n 9; then
 fi
 
 compose_files=(-f "$APP_DIR/docker-compose.deploy.yml")
+if [[ "$EC2_PROFILE" == "micro" ]]; then
+  compose_files+=(-f "$APP_DIR/docker-compose.micro.yml")
+fi
 if [[ "$HTTPS_ENABLED" == "true" ]]; then
   compose_files+=(-f "$APP_DIR/docker-compose.https.yml")
+fi
+
+# Only start the separate RAG container when the application RAG feature is enabled.
+if [[ "$RAG_ENABLED" == "true" ]]; then
+  export COMPOSE_PROFILES=rag
+else
+  unset COMPOSE_PROFILES || true
 fi
 
 dc() {
@@ -122,6 +148,25 @@ if ! docker info >/dev/null 2>&1; then
   echo "Docker daemon에 접근할 수 없습니다. Docker 서비스와 사용자 권한을 확인하세요." >&2
   exit 1
 fi
+
+MEM_TOTAL_KB="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
+SWAP_TOTAL_KB="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)"
+if [[ "$EC2_PROFILE" == "micro" ]]; then
+  if (( MEM_TOTAL_KB < 800000 )); then
+    echo "micro 프로파일은 최소 800 MiB RAM이 필요합니다." >&2
+    exit 1
+  fi
+  if (( SWAP_TOTAL_KB < 524288 )); then
+    echo "micro 프로파일은 512 MiB 이상의 Swap이 필요합니다. server/scripts/configure-swap.sh를 먼저 실행하세요." >&2
+    exit 1
+  fi
+else
+  if (( MEM_TOTAL_KB < 1600000 )); then
+    echo "standard 프로파일은 1.6 GiB 이상의 RAM이 필요합니다. 현재 인스턴스 메모리로는 실행하지 않습니다." >&2
+    exit 1
+  fi
+fi
+
 if ! dc config --quiet; then
   echo "운영 Compose 설정 검증에 실패했습니다. 이미지 배포를 중단합니다." >&2
   exit 1
