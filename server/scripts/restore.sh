@@ -115,6 +115,7 @@ restore_volume() {
       set -eu
       find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
       tar -xzf "/backup/$ARCHIVE_NAME" --no-same-owner -C /data
+      chown -R 10001:10001 /data
     '
 }
 
