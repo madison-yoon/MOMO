@@ -238,11 +238,13 @@ fi
 
 # Start the persistent database and verify its identity before any migration runs.
 if ! dc up -d --wait --wait-timeout 180 mysql; then
-  echo "MySQL이 healthy 상태가 아닙니다. 백엔드 배포를 중단합니다." >&2
+  echo "MySQL이 healthy 상태가 아닙니다. 이전 성공 버전으로 복구를 시도합니다." >&2
+  restore_last_good || true
   exit 1
 fi
 if ! dc exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh; then
   echo "기존 MOMO DB가 확인되지 않았습니다. 기존 momo_db 덤프를 복원한 뒤 다시 배포하세요." >&2
+  restore_last_good || true
   exit 1
 fi
 
