@@ -1,6 +1,6 @@
 -- Persist chat history and image ownership metadata across backend restarts.
 -- Foreign keys cascade metadata cleanup when a member is deleted.
-CREATE TABLE chat_messages (
+CREATE TABLE IF NOT EXISTS chat_messages (
     message_id BIGINT NOT NULL AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
     nickname VARCHAR(12) NOT NULL,
@@ -16,7 +16,7 @@ CREATE TABLE chat_messages (
         FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE chat_images (
+CREATE TABLE IF NOT EXISTS chat_images (
     image_id VARCHAR(36) NOT NULL,
     owner_id BIGINT NOT NULL,
     file_name VARCHAR(80) NOT NULL,
