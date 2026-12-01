@@ -25,9 +25,35 @@ HTTPS를 도메인 연결 후 활성화할 때만 TCP 443을 추가한다. 3306,
 
 ## 3. 서버 초기 준비
 
-Ubuntu 24.04에 Docker Engine, Docker Compose plugin, Git, curl을 설치한다. Docker 공식 Ubuntu 설치 문서의 apt repository 방식을 사용한다.
+Ubuntu 24.04에서 Docker 공식 apt repository를 사용해 설치한다.
 
-저장소를 서버의 /opt/momo 경로에 clone하고 해당 디렉터리에서 작업한다. 운영 환경 파일은 저장소 루트의 .env에만 둔다.
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"
+```
+
+그룹 권한 반영을 위해 SSH 세션을 종료하고 다시 접속한다. 이후 `docker info`와 `docker compose version`으로 확인한다.
+
+저장소를 서버의 /opt/momo 경로에 clone하고 해당 디렉터리에서 작업한다.
+
+```bash
+sudo mkdir -p /opt/momo
+sudo chown "$USER":"$USER" /opt/momo
+git clone https://github.com/madison-yoon/MOMO.git /opt/momo
+cd /opt/momo
+cp .env.example .env
+chmod 600 .env
+```
+
+운영 환경 파일은 저장소 루트의 .env에만 둔다. 실제 비밀번호와 토큰은 편집기로 서버에서 직접 입력하고 출력하거나 공유하지 않는다.
 
 ## 4. 운영 환경변수
 
