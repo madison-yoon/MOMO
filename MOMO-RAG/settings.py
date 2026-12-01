@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file="../.env", env_file_encoding="utf-8", extra="ignore")
     service_token: str = Field(min_length=1)
     rag_engine: Literal["stub", "atlas"] = "stub"
+    # t3.micro에서는 동시 외부 호출과 스레드 스택 메모리를 제한한다.
+    rag_max_worker_threads: int = Field(default=8, ge=1, le=16)
     # 최초 검색 이후 재작성을 최대 한 번만 허용한다.
     max_rewrites: int = Field(default=1, ge=0, le=1)
     chunk_size: int = Field(default=500, ge=2)
