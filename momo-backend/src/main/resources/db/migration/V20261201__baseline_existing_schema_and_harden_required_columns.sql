@@ -1,0 +1,107 @@
+-- First Flyway-managed migration after baselining existing MOMO schemas at 20261130.
+-- This migration only adds/alters backward-compatible schema contracts. It never drops user data.
+
+SET @momo_ddl = (
+  SELECT IF(COUNT(*) = 1 AND MAX(column_type) = 'varchar(20)' AND MAX(is_nullable) = 'NO',
+    'SELECT 1',
+    'ALTER TABLE users ADD COLUMN provider VARCHAR(20) NOT NULL DEFAULT ''LOCAL''')
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'provider'
+);
+PREPARE momo_stmt FROM @momo_ddl;
+EXECUTE momo_stmt;
+DEALLOCATE PREPARE momo_stmt;
+
+SET @momo_ddl = (
+  SELECT IF(COUNT(*) = 1
+        AND MAX(column_type) = 'varchar(255)'
+        AND MAX(is_nullable) = 'YES'
+        AND MAX(collation_name) = 'utf8mb4_bin',
+    'SELECT 1',
+    'ALTER TABLE users MODIFY COLUMN provider_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL')
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'provider_id'
+);
+SET @momo_ddl = IF(@momo_ddl IS NULL,
+  'ALTER TABLE users ADD COLUMN provider_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL',
+  @momo_ddl);
+PREPARE momo_stmt FROM @momo_ddl;
+EXECUTE momo_stmt;
+DEALLOCATE PREPARE momo_stmt;
+
+SET @momo_ddl = (
+  SELECT IF(COUNT(*) = 1 AND MAX(column_type) = 'varchar(254)' AND MAX(is_nullable) = 'YES',
+    'SELECT 1',
+    'ALTER TABLE users MODIFY COLUMN email VARCHAR(254) NULL')
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'email'
+);
+PREPARE momo_stmt FROM @momo_ddl;
+EXECUTE momo_stmt;
+DEALLOCATE PREPARE momo_stmt;
+
+SET @momo_ddl = (
+  SELECT IF(COUNT(*) = 2
+        AND GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') = 'provider,provider_id'
+        AND MAX(non_unique) = 0,
+    'SELECT 1',
+    'ALTER TABLE users ADD UNIQUE INDEX uk_users_provider_identity (provider, provider_id)')
+  FROM information_schema.statistics
+  WHERE table_schema = DATABASE() AND table_name = 'users'
+    AND index_name = 'uk_users_provider_identity'
+);
+PREPARE momo_stmt FROM @momo_ddl;
+EXECUTE momo_stmt;
+DEALLOCATE PREPARE momo_stmt;
+
+SET @momo_ddl = (
+  SELECT IF(COUNT(*) = 1
+        AND MAX(column_type) = 'varchar(20)'
+        AND MAX(is_nullable) = 'NO'
+        AND MAX(column_default) = 'INDEXING',
+    'SELECT 1',
+    'ALTER TABLE reviews ADD COLUMN index_status VARCHAR(20) NOT NULL DEFAULT ''INDEXING''')
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'index_status'
+);
+PREPARE momo_stmt FROM @momo_ddl;
+EXECUTE momo_stmt;
+DEALLOCATE PREPARE momo_stmt;
+
+SET @momo_ddl = (
+  SELECT IF(COUNT(*) = 1 AND MAX(column_type) = 'varchar(500)' AND MAX(is_nullable) = 'YES',
+    'SELECT 1',
+    'ALTER TABLE reviews ADD COLUMN index_error VARCHAR(500) NULL')
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'index_error'
+);
+PREPARE momo_stmt FROM @momo_ddl;
+EXECUTE momo_stmt;
+DEALLOCATE PREPARE momo_stmt;
+
+SET @momo_ddl = (
+  SELECT IF(COUNT(*) = 1
+        AND MAX(column_type) = 'datetime(6)'
+        AND MAX(is_nullable) = 'YES',
+    'SELECT 1',
+    'ALTER TABLE reviews ADD COLUMN indexed_at DATETIME(6) NULL')
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'indexed_at'
+);
+PREPARE momo_stmt FROM @momo_ddl;
+EXECUTE momo_stmt;
+DEALLOCATE PREPARE momo_stmt;
+
+SET @momo_ddl = (
+  SELECT IF(COUNT(*) = 1
+        AND MAX(column_type) = 'bigint'
+        AND MAX(is_nullable) = 'NO'
+        AND MAX(column_default) = '0',
+    'SELECT 1',
+    'ALTER TABLE movies ADD COLUMN row_version BIGINT NOT NULL DEFAULT 0')
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'movies' AND column_name = 'row_version'
+);
+PREPARE momo_stmt FROM @momo_ddl;
+EXECUTE momo_stmt;
+DEALLOCATE PREPARE momo_stmt;
