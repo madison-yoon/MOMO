@@ -15,7 +15,7 @@
     "react-scripts": "^5.0.1",
     "styled-components": "^6.1.13",
     "web-vitals": "^2.1.4",
-    "dotenv": "^10.0.0"
+    "dotenv": "^18.0.10"
   },
   "scripts": {
     "start": "node scripts/load-root-env.js start",
