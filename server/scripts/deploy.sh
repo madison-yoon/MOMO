@@ -32,6 +32,8 @@ EC2_PROFILE="$(read_env MOMO_EC2_PROFILE)"
 EC2_PROFILE="${EC2_PROFILE:-micro}"
 RAG_ENABLED="$(read_env RAG_ENABLED)"
 RAG_ENABLED="${RAG_ENABLED:-false}"
+RAG_ENGINE="$(read_env RAG_ENGINE)"
+RAG_ENGINE="${RAG_ENGINE:-stub}"
 FIREBASE_HOST_PATH="$(read_env FIREBASE_CREDENTIALS_HOST_PATH)"
 
 case "$RAG_ENABLED" in
@@ -44,6 +46,19 @@ esac
 # Keep Docker Compose interpolation aligned with the validated .env value even
 # when the operator's interactive shell exports a conflicting variable.
 export RAG_ENABLED
+case "$RAG_ENGINE" in
+  stub|atlas) ;;
+  *)
+    echo "RAG_ENGINE은 stub 또는 atlas만 허용합니다." >&2
+    exit 1
+    ;;
+esac
+if [[ "$RAG_ENABLED" == "true" && "$RAG_ENGINE" == "atlas" ]]; then
+  if [[ -z "$(read_env OPENAI_API_KEY)" || -z "$(read_env MONGODB_URI)" ]]; then
+    echo "Atlas RAG를 활성화하려면 .env에 OPENAI_API_KEY와 MONGODB_URI를 설정해야 합니다." >&2
+    exit 1
+  fi
+fi
 case "$EC2_PROFILE" in
   micro) ;;
   *)
