@@ -34,7 +34,7 @@ services:
       INDEX_BUDGET_SECONDS: ${INDEX_BUDGET_SECONDS:-12}
       QUERY_BUDGET_SECONDS: ${QUERY_BUDGET_SECONDS:-25}
       TZ: Asia/Seoul
-    mem_limit: 192m
+    mem_limit: 256m
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
