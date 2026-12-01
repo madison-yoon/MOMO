@@ -112,6 +112,15 @@ jobs:
             bash -n server/scripts/*.sh
           fi
 
+      - name: Start and verify production MySQL service
+        run: |
+          docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait --wait-timeout 120 mysql
+          docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -Nse "SELECT 1"'
+
+      - name: Clean up production MySQL smoke test
+        if: always()
+        run: docker compose --env-file .env -f docker-compose.deploy.yml down -v --remove-orphans
+
       - name: Build Spring Boot image
         uses: docker/build-push-action@v7.4.0
         with:
