@@ -1,0 +1,158 @@
+# 실행 전 docker/README.md의 테스트 DB 스키마 준비 절차를 확인합니다.
+name: ${COMPOSE_PROJECT_NAME:-momo-redesign}
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      MYSQL_DATABASE: ${DOCKER_MYSQL_DATABASE:-momo_docker_db}
+      MYSQL_USER: ${MYSQL_USER:-momo_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Docker 전용 앱 계정 비밀번호를 최상위 .env에 입력하세요}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Docker 전용 root 비밀번호를 최상위 .env에 입력하세요}
+    volumes:
+      - mysql-docker-test-data:/var/lib/mysql
+      - type: bind
+        source: ./docker/mysql-init
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./docker/mysql/healthcheck.sh
+        target: /usr/local/bin/momo-mysql-healthcheck.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # 앱 계정 접속과 필수 테이블 존재를 검사합니다. 컬럼 정합성은 Hibernate validate가 검사합니다.
+      test: ["CMD", "sh", "/usr/local/bin/momo-mysql-healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      # 빈 Volume의 최초 MySQL 초기화가 느린 디스크에서도 완료되도록 대기합니다.
+      start_period: 180s
+    networks: [momo]
+
+  rag:
+    build:
+      context: ./MOMO-RAG
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      RAG_ENGINE: ${DOCKER_RAG_ENGINE:-stub}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?최상위 .env의 공통 서비스 토큰이 필요합니다}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MONGODB_URI: ${MONGODB_URI:-}
+      MONGODB_DB: ${MONGODB_DB:-momo_rag}
+      # 테스트 MySQL의 리뷰 ID가 기존 Atlas 리뷰와 충돌하지 않도록 컬렉션을 분리합니다.
+      MONGODB_COLLECTION: ${DOCKER_MONGODB_COLLECTION:-review_chunks_docker}
+      ATLAS_INDEX_NAME: ${DOCKER_ATLAS_INDEX_NAME:-review_vector_index}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4.1-mini}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1536}
+      CHUNK_SIZE: ${CHUNK_SIZE:-500}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-80}
+      MIN_SCORE: ${MIN_SCORE:-0.78}
+      MAX_REWRITES: ${MAX_REWRITES:-1}
+      EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:-4}
+      REWRITE_TIMEOUT_SECONDS: ${REWRITE_TIMEOUT_SECONDS:-5}
+      ANSWER_TIMEOUT_SECONDS: ${ANSWER_TIMEOUT_SECONDS:-8}
+      MONGO_TIMEOUT_SECONDS: ${MONGO_TIMEOUT_SECONDS:-3}
+      INDEX_BUDGET_SECONDS: ${INDEX_BUDGET_SECONDS:-12}
+      QUERY_BUDGET_SECONDS: ${QUERY_BUDGET_SECONDS:-25}
+      DAILY_EMBEDDING_REQUESTS: ${DAILY_EMBEDDING_REQUESTS:-500}
+      DAILY_LLM_REQUESTS: ${DAILY_LLM_REQUESTS:-200}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)); raise SystemExit(0 if d.get('status')=='OK' and d.get('ready') is True else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks: [momo]
+
+  backend:
+    build:
+      context: ./momo-backend
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      SPRING_PROFILES_ACTIVE: docker
+      DB_URL: jdbc:mysql://mysql:3306/${DOCKER_MYSQL_DATABASE:-momo_docker_db}?serverTimezone=Asia/Seoul
+      DB_USERNAME: ${MYSQL_USER:-momo_app}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Docker 전용 앱 계정 비밀번호가 필요합니다}
+      JWT_SECRET: ${JWT_SECRET:?기존 JWT Secret이 필요합니다}
+      JWT_ACCESS_EXP_MS: ${JWT_ACCESS_EXP_MS:-1800000}
+      JWT_REFRESH_EXP_MS: ${JWT_REFRESH_EXP_MS:-604800000}
+      KOBIS_API: ${KOBIS_API:-}
+      KMDB_API: ${KMDB_API:-}
+      TMDB_API: ${TMDB_API:-}
+      MOMO_KOBIS_DAILY_BUDGET: ${MOMO_KOBIS_DAILY_BUDGET:-0}
+      MOMO_KMDB_DAILY_BUDGET: ${MOMO_KMDB_DAILY_BUDGET:-0}
+      MOMO_TMDB_DAILY_BUDGET: ${MOMO_TMDB_DAILY_BUDGET:-0}
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
+      KAKAO_REDIRECT_URI: ${DOCKER_PUBLIC_ORIGIN:-http://localhost:8088}/oauth/kakao
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
+      NAVER_REDIRECT_URI: ${DOCKER_PUBLIC_ORIGIN:-http://localhost:8088}/oauth/naver
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${DOCKER_PUBLIC_ORIGIN:-http://localhost:8088}/oauth/google
+      MOMO_CORS_ALLOWED_ORIGINS: ${DOCKER_PUBLIC_ORIGIN:-http://localhost:8088}
+      RAG_ENGINE: ${DOCKER_RAG_ENGINE:-stub}
+      RAG_ENABLED: ${RAG_ENABLED:-false}
+      RAG_QUERY_ENABLED: ${RAG_QUERY_ENABLED:-false}
+      RAG_BASE_URL: http://rag:8000
+      RAG_SERVICE_TOKEN: ${SERVICE_TOKEN:?최상위 .env의 공통 서비스 토큰이 필요합니다}
+      RAG_CONNECT_TIMEOUT_MS: ${RAG_CONNECT_TIMEOUT_MS:-500}
+      RAG_READ_TIMEOUT_MS: ${RAG_READ_TIMEOUT_MS:-1000}
+      RAG_QUERY_CONNECT_TIMEOUT_MS: ${RAG_QUERY_CONNECT_TIMEOUT_MS:-500}
+      RAG_QUERY_READ_TIMEOUT_MS: ${RAG_QUERY_READ_TIMEOUT_MS:-10000}
+    volumes:
+      - poster-docker-test-data:/data/posters
+      - chat-image-docker-test-data:/data/chat-images
+      - type: bind
+        source: ./${FIREBASE_CREDENTIALS_PATH:-config/firebase-service-account.json}
+        target: /app/config/firebase-service-account.json
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      # 별도 Health API가 없어 TCP 준비 상태만 검사합니다. 외부 API는 호출하지 않습니다.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8111"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    networks: [momo]
+
+  frontend:
+    build:
+      context: ./momo-frontend
+      args:
+        # /api 접두사 없이 브라우저에서 접근할 수 있는 공개 origin만 전달합니다.
+        REACT_APP_API_BASE_URL: ${DOCKER_PUBLIC_ORIGIN:-http://localhost:8088}
+    ports:
+      - "127.0.0.1:${DOCKER_WEB_PORT:-8088}:80"
+    volumes:
+      - type: bind
+        source: ./nginx/default.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [momo]
+
+networks:
+  # Atlas/OpenAI/Firebase 외부 통신은 유지하고 호스트 공개 포트는 Nginx로 한정합니다.
+  momo:
+    driver: bridge
+volumes:
+  mysql-docker-test-data:
+  poster-docker-test-data:
+  chat-image-docker-test-data:

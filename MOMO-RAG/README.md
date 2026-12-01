@@ -12,7 +12,8 @@ Python 3.14와 프로젝트 `.venv`를 사용합니다. 다른 Python 환경의 
 python -m venv .\MOMO-RAG\.venv
 .\MOMO-RAG\.venv\Scripts\python.exe -m pip install -r .\MOMO-RAG\requirements.txt
 Set-Location MOMO-RAG
-# .env.example을 참고해 추적하지 않는 .env에 SERVICE_TOKEN을 직접 설정합니다.
+# 저장소 최상위 .env.example을 최상위 .env로 복사해 SERVICE_TOKEN 등을 설정합니다.
+# settings.py가 최상위 .env를 읽으며, 외부 환경변수가 우선합니다.
 .\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 

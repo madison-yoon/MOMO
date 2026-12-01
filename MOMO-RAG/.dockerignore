@@ -1,0 +1,43 @@
+# 실제 환경설정과 인증 파일은 빌드 컨텍스트에서 제외합니다.
+**/.env
+**/.env.*
+**/*service-account*.json
+**/*credentials*.json
+**/client_secret*.json
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# Git·IDE와 Windows에서 만든 Python 가상환경은 복사하지 않습니다.
+**/.git
+**/.idea
+**/.vscode
+**/*.iml
+**/*.iws
+**/*.ipr
+**/.venv
+**/venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov
+
+**/node_modules
+**/build
+**/dist
+**/*.egg-info
+
+# DB 덤프·백업·로그는 애플리케이션 소스와 분리합니다.
+**/*.sql
+**/*.sql.*
+**/*.dump
+**/*.bak
+**/*.backup
+**/backups
+**/dumps
+**/*.log
+**/*.log.*

@@ -46,6 +46,12 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Initialize isolated E2E MySQL schema
+        env:
+          MYSQL_PWD: momo-e2e-password
+        run: |
+          docker exec -i -e MYSQL_PWD "${{ job.services.mysql.id }}" mysql -uroot momo_db < docker/mysql-init/001_schema.sql
+
       - name: Start Spring Boot against MySQL
         working-directory: momo-backend
         env:

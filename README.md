@@ -301,3 +301,34 @@ UI 리디자인 이후 **Kakao / Naver / Google 소셜 로그인**을 추가하�
 
 
 6차시 실제 연동은 사용자가 개인 환경에서 Atlas 벡터 검색·실제 OpenAI 임베딩/GPT-4.1-mini 답변·ALL/MINE 접근 범위·10건 재색인·React·리뷰 작성/수정/삭제 반영을 확인했습니다. 자동 Mock 결과와 구분하며 실제 MySQL 동시성 8건 SKIP 등 잔여 한계는 유지합니다. 설정 오류 해결과 시연 데이터 사용법은 [RAG 기술 문서](docs/RAG.md)를 참고하세요.
+
+
+## Docker로 실행하기
+
+React·Spring Boot·FastAPI·MySQL을 같은 Compose 네트워크에서 실행합니다. Frontend 컨테이너의 Nginx가 정적 화면과 REST/WebSocket 요청의 진입점이며, 기본 공개 주소는 `http://localhost:8088`입니다. 기존 IDE 실행과 Docker DB·파일 저장소를 분리해 재현 가능한 실행 환경을 구성했습니다.
+
+```mermaid
+flowchart LR
+    Browser[브라우저 :8088] --> Frontend[Frontend: React + Nginx :80]
+    Frontend -->|/api/ · /ws/ · /posters/| Backend[Spring Boot :8111]
+    Backend --> MySQL[MySQL :3306]
+    Backend --> RAG[FastAPI :8000]
+    RAG -->|Atlas 모드에서만| External[MongoDB Atlas · OpenAI]
+```
+
+신규 Clone 후 저장소 루트에서 `.env.example`을 `.env`로 복사하고 Docker DB 비밀번호·JWT·서비스 토큰 등 필요한 값을 직접 입력합니다. Firebase 인증 JSON도 별도로 준비해야 합니다. 실제 비밀값과 JSON은 Git·이미지에 포함하지 않습니다.
+
+```powershell
+Copy-Item .env.example .env  # 최초 한 번만 실행하며 기존 .env는 덮어쓰지 않습니다.
+# .env와 Firebase 파일을 직접 준비한 뒤 실행합니다.
+docker compose config --quiet
+docker compose up -d --build --wait --wait-timeout 360
+docker compose ps
+```
+
+초기 예제는 Stub이며 RAG 연동·질문은 기본 비활성입니다. AI 기능을 테스트하려면 실행 안내에 따라 활성화합니다. 최초 DB에는 데이터 없는 15개 테이블·113개 컬럼만 준비되며 회원·리뷰 데이터는 포함하지 않습니다. 기존 Volume은 초기 SQL을 다시 적용하지 않습니다.
+
+인증파일·OAuth/Atlas 설정, IDE 실행, 로그·재시작·종료 명령, Volume 보존 범위와 알려진 한계는 [Docker 실행 안내](docker/README.md)를 따릅니다. 로컬 Docker 전체 기능과 향후 AWS Micro 경량 환경은 별도로 관리하며, AWS 1GiB 실행 가능성은 아직 검증하지 않았습니다.
+
+
+기본 Hibernate 정책은 팀 합의에 따라 `validate`를 사용합니다. 이에 맞춰 기존 Browser E2E는 격리 MySQL에 `001_schema.sql`을 먼저 적용한 뒤 Spring을 기동합니다. 기존 테스트와 실행 조건을 유지하는 호환성 보완이며 신규 CI/CD·배포 자동화를 추가한 작업은 아닙니다.

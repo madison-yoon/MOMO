@@ -1,0 +1,45 @@
+# 실제 환경설정과 인증 자료는 정적 빌드 및 이미지에 넣지 않습니다.
+**/.env
+**/.env.*
+**/*service-account*.json
+**/*credentials*.json
+**/client_secret*.json
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# Git·IDE 설정은 빌드와 무관합니다.
+**/.git
+**/.idea
+**/.vscode
+**/*.iml
+**/*.iws
+**/*.ipr
+
+# 현재 서비스의 로컬 의존성·산출물은 이미지 내부에서 새로 만듭니다.
+**/node_modules
+**/build
+**/dist
+**/coverage
+**/.pnp
+**/.pnp.js
+**/.yarn/cache
+
+# 다른 실행 환경의 가상환경·캐시도 컨텍스트에 포함하지 않습니다.
+**/.venv
+**/venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+
+# DB 덤프·백업·실행 로그를 제외합니다.
+**/*.sql
+**/*.sql.*
+**/*.dump
+**/*.bak
+**/*.backup
+**/backups
+**/dumps
+**/*.log
+**/*.log.*

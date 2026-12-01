@@ -1,3 +1,13 @@
+# 기존 로컬 info/exclude의 보호 규칙을 공유합니다. 원본 exclude는 유지합니다.
+.env
+.env.*
+**/.env
+**/.env.*
+**/*service-account*.json
+**/*credentials*.json
+.idea/
+.vscode/
+
 # 로컬 비밀 설정과 OAuth 다운로드 인증 파일은 공유하지 않는다.
 **/.env
 **/.env.*
@@ -12,3 +22,101 @@ MOMO-RAG/.venv/
 **/*.py[cod]
 **/.pytest_cache/
 MOMO-RAG/.idea/
+
+# 하위 제외 규칙 통합: 원래 폴더 범위와 부정 규칙을 유지합니다.
+
+# ---- .idea/.gitignore (하위 파일도 호환성 검증 전까지 유지) ----
+# Default ignored files
+/.idea/shelf/
+/.idea/workspace.xml
+# Editor-based HTTP Client requests
+/.idea/httpRequests/
+# Ignored default folder with query files
+/.idea/queries/
+# Datasource local storage ignored files
+/.idea/dataSources/
+/.idea/dataSources.local.xml
+
+# ---- momo-backend 기존 규칙 (최상위로 통합) ----
+/momo-backend/**/HELP.md
+/momo-backend/**/.gradle
+/momo-backend/**/build/
+!/momo-backend/gradle/wrapper/gradle-wrapper.jar
+!/momo-backend/**/src/main/**/build/
+!/momo-backend/**/src/test/**/build/
+
+### STS ###
+/momo-backend/**/.apt_generated
+/momo-backend/**/.classpath
+/momo-backend/**/.factorypath
+/momo-backend/**/.project
+/momo-backend/**/.settings
+/momo-backend/**/.springBeans
+/momo-backend/**/.sts4-cache
+/momo-backend/**/bin/
+!/momo-backend/**/src/main/**/bin/
+!/momo-backend/**/src/test/**/bin/
+
+### IntelliJ IDEA ###
+/momo-backend/**/.idea
+/momo-backend/**/*.iws
+/momo-backend/**/*.iml
+/momo-backend/**/*.ipr
+/momo-backend/**/out/
+!/momo-backend/**/src/main/**/out/
+!/momo-backend/**/src/test/**/out/
+
+### NetBeans ###
+/momo-backend/nbproject/private/
+/momo-backend/nbbuild/
+/momo-backend/dist/
+/momo-backend/nbdist/
+/momo-backend/.nb-gradle/
+
+### VS Code ###
+/momo-backend/**/.vscode/
+/momo-backend/config/firebase-service-account.json
+
+# Firebase service account keys
+/momo-backend/**/firebase-service-account.json
+/momo-backend/config/firebase-service-account.json
+
+# ---- momo-frontend 기존 규칙 (최상위로 통합) ----
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/momo-frontend/node_modules
+/momo-frontend/.pnp
+/momo-frontend/**/.pnp.js
+
+# testing
+/momo-frontend/coverage
+
+# production
+/momo-frontend/build
+
+# misc
+/momo-frontend/**/.DS_Store
+/momo-frontend/**/.env.local
+/momo-frontend/**/.env.development.local
+/momo-frontend/**/.env.test.local
+/momo-frontend/**/.env.production.local
+
+/momo-frontend/**/npm-debug.log*
+/momo-frontend/**/yarn-debug.log*
+/momo-frontend/**/yarn-error.log*
+
+# 승인된 Docker 테스트 스키마 입력 파일은 별도 관리합니다.
+/docker/mysql-init/*.sql
+!/docker/mysql-init/001_schema.sql
+
+# AWS 및 로컬 개인키·인증서, 임시 로그와 DB 백업은 공유하지 않습니다.
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.log
+**/*.log.*
+**/*.dump
+**/*.bak
+**/*.backup

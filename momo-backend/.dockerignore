@@ -1,0 +1,45 @@
+# 실제 환경설정·Firebase/OAuth 인증 자료는 runtime에만 전달합니다.
+**/.env
+**/.env.*
+**/*service-account*.json
+**/*credentials*.json
+**/client_secret*.json
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# Git·IDE·Gradle 로컬 캐시와 기존 컴파일 산출물입니다.
+**/.git
+**/.idea
+**/.vscode
+**/*.iml
+**/*.iws
+**/*.ipr
+**/.gradle
+**/build
+**/out
+**/bin
+**/*.class
+**/*.jar
+# Wrapper JAR는 Linux 이미지에서도 필요하므로 반드시 포함합니다.
+!gradle/wrapper/gradle-wrapper.jar
+
+**/node_modules
+**/.venv
+**/venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+
+# 덤프를 제외하되 정식 애플리케이션 SQL 리소스는 보존합니다.
+**/*.sql
+**/*.sql.*
+!src/main/resources/**/*.sql
+**/*.dump
+**/*.bak
+**/*.backup
+**/backups
+**/dumps
+**/*.log
+**/*.log.*
