@@ -24,6 +24,7 @@ services:
       MOMO_POSTER_RETRY_ENABLED: "false"
       MOMO_POSTER_MIGRATION_ENABLED: "false"
       MOMO_POSTER_INTEGRITY_ENABLED: "false"
+      MOMO_CHAT_IMAGE_CLEANUP_ENABLED: "false"
       MOMO_BOXOFFICE_SCHEDULER_ENABLED: "false"
 
   frontend:
