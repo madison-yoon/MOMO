@@ -1,0 +1,109 @@
+# MOMO AWS EC2 배포 가이드
+
+## 1. 목표 구성
+
+- AWS 리전: 서울(ap-northeast-2)
+- OS: Ubuntu Server 24.04 LTS, x86_64
+- 권장 시작 사양: t3.medium(2 vCPU / 4 GiB RAM), gp3 30 GiB
+- 외부 공개: Nginx 컨테이너의 TCP 80만 공개
+- 컨테이너: Nginx/React, Spring Boot, FastAPI RAG, MySQL 8.4
+- 데이터: MySQL, 포스터, 채팅 이미지를 각각 Docker named volume에 보존
+- 도메인이 준비되기 전에는 공인 IPv4 + HTTP를 사용한다. 도메인 연결 전에는 HTTPS와 소셜 OAuth 운영 콜백을 완료할 수 없다.
+
+RDS, NAT Gateway, Load Balancer는 초기 구성에서 사용하지 않는다. MySQL 포트(3306), Spring Boot(8111), RAG(8000)는 호스트 포트로 공개하지 않는다.
+
+## 2. EC2 보안 그룹
+
+인바운드 규칙은 다음 두 개만 만든다.
+
+| 유형 | 포트 | 소스 |
+| --- | ---: | --- |
+| SSH | 22 | 내 현재 공인 IP(/32) |
+| HTTP | 80 | 0.0.0.0/0 |
+
+HTTPS를 도메인 연결 후 활성화할 때만 TCP 443을 추가한다. 3306, 8111, 8000은 추가하지 않는다.
+
+## 3. 서버 초기 준비
+
+Ubuntu 24.04에 Docker Engine, Docker Compose plugin, Git, curl을 설치한다. Docker 공식 Ubuntu 설치 문서의 apt repository 방식을 사용한다.
+
+저장소를 서버의 /opt/momo 경로에 clone하고 해당 디렉터리에서 작업한다. 운영 환경 파일은 저장소 루트의 .env에만 둔다.
+
+## 4. 운영 환경변수
+
+.env.example을 .env로 복사하고 아래 값을 실제 운영 환경에 맞게 설정한다.
+
+필수:
+- DB_USERNAME: MySQL 애플리케이션 계정 이름
+- DB_PASSWORD: 강력하고 고유한 MySQL 애플리케이션 비밀번호
+- MYSQL_ROOT_PASSWORD: 별도의 강력한 MySQL root 비밀번호
+- MYSQL_DATABASE: 기본 momo_db
+- JWT_SECRET: 기존 로그인 토큰과 호환되어야 하는 경우 기존 키를 유지한다. 신규 운영이면 충분히 강한 랜덤 키를 생성한다.
+- SERVICE_TOKEN: RAG 서비스 간 공유 토큰
+- FIREBASE_CREDENTIALS_HOST_PATH: 서버의 Firebase 서비스 계정 JSON 파일 경로
+
+HTTP/IP 초기 운영:
+- WEB_PORT=80
+- MOMO_PUBLIC_URL=http://<EC2_PUBLIC_IPV4>
+- MOMO_CORS_ALLOWED_ORIGINS=http://<EC2_PUBLIC_IPV4>
+- MOMO_HTTPS_ENABLED=false
+- NGINX_CONFIG_FILE=./nginx/default.conf
+- SPRING_JPA_HIBERNATE_DDL_AUTO=none
+- FIREBASE_CREDENTIALS_HOST_PATH=./momo-backend/config/firebase-service-account.json
+
+Firebase JSON 파일은 위 경로에 서버에서 직접 안전하게 복사한다. Git에 커밋하거나 채팅에 붙여넣지 않는다.
+
+RAG를 실제 Atlas/OpenAI로 운영하려면 RAG_ENGINE=atlas, RAG_ENABLED=true, OPENAI_API_KEY와 MONGODB_URI를 설정하고 Atlas 벡터 인덱스 및 네트워크 접근을 확인한다. RAG를 아직 구성하지 않았다면 RAG_ENGINE=stub, RAG_ENABLED=false로 배포한다. SERVICE_TOKEN은 stub 모드에서도 Compose 필수값이다.
+
+카카오/네이버/Google OAuth redirect URI는 도메인 및 HTTPS를 설정한 뒤 각 제공자 콘솔과 .env를 동일하게 갱신한다. 공인 IP HTTP 환경에서는 소셜 로그인이 제공자 정책에 의해 거절될 수 있다.
+
+## 5. 이미지 레지스트리(GHCR)
+
+PR #98 → #99 → #100 → #101은 순서대로 연결된 변경이다. 각 PR의 CI가 통과한 뒤 순서대로 병합해야 main에 이미지 게시 워크플로가 활성화된다. PR #100의 게시 워크플로는 main 브랜치의 MOMO Build and Test가 성공한 후 세 이미지를 SHA 태그로 게시한다.
+
+GitHub Container Registry 패키지는 저장소 공개 여부와 별개로 비공개일 수 있다. EC2에서 이미지 pull 전에 패키지 3개(momo-backend, momo-frontend, momo-rag)의 공개 여부를 확인한다.
+- 공개 패키지: 인증 없이 pull 가능
+- 비공개 패키지: read:packages 권한만 가진 토큰으로 서버에서 docker login ghcr.io를 실행한다. 토큰은 .env, 셸 기록, Git, 채팅에 저장하지 않는다.
+
+이미지 태그는 main 테스트가 성공한 커밋의 40자리 SHA를 사용한다. release 태그 대신 SHA 태그를 배포에 사용한다.
+
+## 6. 기존 로컬 DB 이전
+
+운영 DB는 새 MySQL 컨테이너의 momo-mysql-data 볼륨에 저장한다. DB 볼륨은 컨테이너 재생성 후에도 유지되지만, 볼륨은 백업을 대체하지 않는다.
+
+1. 로컬 MySQL에서 momo_db를 일관된 시점으로 덤프한다. 예: mysqldump --single-transaction --routines --triggers --events --hex-blob --default-character-set=utf8mb4 --databases momo_db > momo_db.sql
+2. momo_db.sql을 SSH/SCP로 EC2에 전송한다.
+3. EC2에서 .env를 완성한 후 MySQL 서비스만 먼저 시작한다: docker compose --env-file .env -f docker-compose.deploy.yml up -d mysql
+4. DB가 healthy인지 확인하고 SQL 덤프를 root 계정으로 가져온다: docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < momo_db.sql
+5. import가 끝나면 테이블과 주요 레코드 수를 확인한다. 기존 데이터가 필요 없고 신규 DB로 시작하는 경우에도 스키마 생성/검증 절차를 먼저 확정해야 한다.
+
+운영 compose의 기본 ddl-auto는 none이다. 기존 DB 스키마를 가져오지 않은 빈 DB에 바로 앱을 시작하면 정상 서비스가 보장되지 않는다. 데이터베이스를 import하지 않고 새로 시작할 경우, 별도 스키마 생성/마이그레이션을 먼저 마련한다. Hibernate update를 운영에서 무검토로 켜는 방식은 사용하지 않는다.
+
+## 7. 배포 및 검증
+
+배포할 main 커밋 SHA를 확인한 뒤 다음을 실행한다.
+
+bash server/scripts/deploy.sh <40자리-main-commit-sha>
+
+배포 스크립트는 SHA 이미지 pull, Compose healthcheck, 홈페이지와 인증 조회 API 스모크 테스트를 수행한다. 성공한 SHA를 로컬 상태 파일에 기록하며, 이전 성공 버전이 있으면 실패 시 복구한다.
+
+최초 배포 전에는 이전 SHA가 없으므로 애플리케이션 healthcheck 실패 시 서비스 컨테이너를 중지하고 named volume은 보존한다. 최초 배포 성공 전후로 DB 백업을 별도로 확보한다.
+
+## 8. 배포 후 점검
+
+- http://<EC2_PUBLIC_IPV4>/ 접속 및 React 새로고침
+- 일반 회원가입/로그인 및 로그아웃
+- 영화 목록/검색/상세, 포스터 로딩
+- 메모 CRUD, 채팅 이미지 업로드, WebSocket 채팅
+- RAG를 활성화한 경우 실제 Atlas/OpenAI 질의
+- EC2 재부팅 후 모든 컨테이너 자동 기동
+- MySQL 및 업로드 데이터가 named volume에 남아 있는지 확인
+- 보안 그룹에서 3306, 8000, 8111이 외부에 열리지 않았는지 확인
+
+## 9. 백업과 운영 주의사항
+
+- MySQL은 정기적으로 논리 백업하고 EC2 인스턴스 외부의 안전한 위치에 복사한다.
+- 포스터와 채팅 이미지 named volume도 별도로 백업한다.
+- docker compose down -v는 DB와 파일 볼륨을 삭제하므로 운영에서 실행하지 않는다.
+- EC2 한 대 구성은 단일 장애 지점이다. 중요한 데이터가 생기면 별도 백업 및 복구 리허설을 먼저 수행한다.
+- 도메인 연결 후 A 레코드를 EC2 공인 IP에 연결하고 80/443을 설정한 뒤 HTTPS 구성을 적용한다.
