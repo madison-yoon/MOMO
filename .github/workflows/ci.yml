@@ -301,10 +301,19 @@ jobs:
           printf '%s' "$DELETE_RESPONSE" | jq -e '.review_id == 987650'
           curl --fail --silent --show-error http://127.0.0.1:18080/ -o /dev/null
           LOGIN_ID="micro${GITHUB_RUN_ID}"
-          curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/signup \
+          if ! curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/signup \
             -H 'Content-Type: application/json' \
-            -d "{\\"loginId\\":\\"$LOGIN_ID\\",\\"password\\":\\"CITestPass1!\\",\\"nickname\\":\\"MicroTest\\",\\"email\\":\\"$LOGIN_ID@example.test\\"}" \
-            -o /tmp/micro-signup.json
+            -d "{\\\"loginId\\\":\\\"$LOGIN_ID\\\",\\\"password\\\":\\\"CITestPass1!\\\",\\\"nickname\\\":\\\"MicroTest\\\",\\\"email\\\":\\\"$LOGIN_ID@example.test\\\"}" \
+            -o /tmp/micro-signup.json; then
+            echo "Micro signup response:"
+            cat /tmp/micro-signup.json || true
+            echo "Micro service memory and OOM state:"
+            docker stats --no-stream "$MYSQL_CID" "$BACKEND_CID" "$RAG_CID" "$FRONTEND_CID" || true
+            docker inspect -f '{{.Name}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' "$MYSQL_CID" "$BACKEND_CID" "$RAG_CID" "$FRONTEND_CID" || true
+            echo "Micro backend, MySQL, and RAG logs:"
+            $COMPOSE_MICRO logs --no-color --tail=250 backend mysql rag || true
+            exit 1
+          fi
           curl --fail --silent --show-error -X POST http://127.0.0.1:18080/api/auth/login \
             -H 'Content-Type: application/json' \
             -d "{\\"loginId\\":\\"$LOGIN_ID\\",\\"password\\":\\"CITestPass1!\\"}" \
