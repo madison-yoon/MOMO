@@ -121,11 +121,27 @@ jobs:
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
           bash -n server/scripts/*.sh
           sh -n server/scripts/mysql-healthcheck.sh
+          sh -n server/scripts/mysql-baseline-check.sh
           sh -n server/scripts/mysql-schema-check.sh
 
-      - name: Build and start the complete production Compose topology
+      - name: Build production images and start the database plus RAG
         run: |
-          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml up -d --build --wait --wait-timeout 360
+          COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
+          $COMPOSE build
+          $COMPOSE up -d --wait --wait-timeout 180 mysql rag
+
+      - name: Prepare a disposable legacy schema and execute Flyway migration
+        run: |
+          COMPOSE="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml"
+          $COMPOSE exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot "$MYSQL_DATABASE"' < server/scripts/mysql-baseline-fixture.sql
+          $COMPOSE exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
+          $COMPOSE up -d --no-deps --wait --wait-timeout 300 backend
+          $COMPOSE exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
+          $COMPOSE exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; test "$(mysql -uroot "$MYSQL_DATABASE" -Nse "SELECT COUNT(*) FROM flyway_schema_history WHERE version = \\\'20261201\\\' AND success = 1")" = "1"'
+
+      - name: Start Nginx only after the migrated backend is healthy
+        run: |
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml up -d --no-deps --wait --wait-timeout 120 frontend
 
       - name: Verify the MySQL healthcheck and schema preflight
         run: |
