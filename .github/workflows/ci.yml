@@ -119,6 +119,7 @@ jobs:
           printf '{}' > /tmp/firebase-ci.json
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml config --quiet
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
+          docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.validation.yml config --quiet
           bash -n server/scripts/*.sh
           sh -n server/scripts/mysql-healthcheck.sh
           sh -n server/scripts/mysql-baseline-check.sh
@@ -138,6 +139,13 @@ jobs:
           $COMPOSE up -d --no-deps --wait --wait-timeout 300 backend
           $COMPOSE exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
           $COMPOSE exec -T mysql sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; test "$(mysql -uroot "$MYSQL_DATABASE" -Nse "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN (20261201, 20261202) AND success = 1")" = "2"'
+
+      - name: Recreate backend with production Hibernate validate policy
+        run: |
+          COMPOSE_VALIDATION="docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.validation.yml"
+          $COMPOSE_VALIDATION up -d --no-deps --force-recreate --wait --wait-timeout 300 backend
+          $COMPOSE_VALIDATION exec -T mysql sh /usr/local/bin/mysql-schema-check.sh
+          $COMPOSE_VALIDATION exec -T backend sh -c 'curl --fail --silent --show-error http://127.0.0.1:8111/actuator/health/readiness >/dev/null'
 
       - name: Start Nginx only after the migrated backend is healthy
         run: |
