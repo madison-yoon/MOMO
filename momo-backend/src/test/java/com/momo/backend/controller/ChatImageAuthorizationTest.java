@@ -2,10 +2,12 @@ package com.momo.backend.controller;
 
 import com.momo.backend.entity.User;
 import com.momo.backend.repository.UserRepository;
+import com.momo.backend.repository.ChatImageRepository;
 import com.momo.backend.security.TokenProvider;
 import com.momo.backend.service.ChatImageStorageService;
 import com.momo.backend.service.ChatMessageService;
 import com.momo.backend.service.ChatRuleViolationException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +23,8 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.util.Comparator;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -36,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class ChatImageAuthorizationTest {
-    @TempDir static Path imageDirectory;
+    private static final Path imageDirectory = Path.of(System.getProperty("java.io.tmpdir"), "momo-chat-image-auth-test");
     @DynamicPropertySource static void images(DynamicPropertyRegistry registry) {
         registry.add("momo.storage.chat-image-dir", () -> imageDirectory.toString());
     }
@@ -45,6 +49,18 @@ class ChatImageAuthorizationTest {
     @Autowired TokenProvider tokens;
     @Autowired ChatMessageService messages;
     @Autowired ChatImageStorageService images;
+    @Autowired ChatImageRepository imageRecords;
+
+    @BeforeEach
+    void resetImageStorage() throws Exception {
+        imageRecords.deleteAll();
+        Files.createDirectories(imageDirectory);
+        try (var paths = Files.walk(imageDirectory)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                if (!path.equals(imageDirectory)) Files.deleteIfExists(path);
+            }
+        }
+    }
     @Autowired ObjectMapper mapper;
 
     User member() {
