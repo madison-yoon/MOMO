@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from engine import StubEngine
 from settings import Settings
 from app import app
@@ -50,7 +51,7 @@ class ApiTest(unittest.TestCase):
 
     def test_lifespan_rejects_invalid_worker_thread_limit(self):
         with patch.dict(os.environ, {"SERVICE_TOKEN": "test-only", "RAG_MAX_WORKER_THREADS": "0"}):
-            with self.assertRaises(Exception):
+            with self.assertRaises(ValidationError):
                 with TestClient(app):
                     pass
 
