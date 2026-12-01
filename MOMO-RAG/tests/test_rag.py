@@ -1,6 +1,7 @@
 """가상 리뷰만 사용하는 1~3차시 검증. 실제 MOMO DB에 접근하지 않는다."""
 import os
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from fastapi.testclient import TestClient
@@ -76,3 +77,9 @@ class ApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_settings_env_file_is_resolved_from_repository_root():
+    env_file = Path(Settings.model_config["env_file"])
+    assert env_file.is_absolute()
+    assert env_file == Path(__file__).resolve().parents[2] / ".env"

@@ -1,7 +1,7 @@
 
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '4.1.2'
+    id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -28,17 +28,17 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
     // 무료 오픈소스 인메모리 캐시
-    implementation 'com.github.ben-manes.caffeine:caffeine:3.2.2'
+    implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
 
     // Google Cloud 라이브러리 버전 관리
     implementation platform('com.google.cloud:libraries-bom:26.88.1')
 
     // Firebase Admin SDK
-    implementation 'com.google.firebase:firebase-admin:9.11.0'
+    implementation 'com.google.firebase:firebase-admin:9.12.0'
 
     // Google 인증
     implementation 'com.google.auth:google-auth-library-oauth2-http'
-    implementation 'com.google.api-client:google-api-client:2.7.2'
+    implementation 'com.google.api-client:google-api-client:2.9.2'
 
     // Google Cloud Storage
     implementation 'com.google.cloud:google-cloud-storage'

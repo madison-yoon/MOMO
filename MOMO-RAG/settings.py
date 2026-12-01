@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Literal
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -5,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     """서비스 토큰은 환경변수 또는 추적하지 않는 .env에서 읽는다."""
-    model_config = SettingsConfigDict(env_file="../.env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent.parent / ".env", env_file_encoding="utf-8", extra="ignore")
     service_token: str = Field(min_length=1)
     rag_engine: Literal["stub", "atlas"] = "stub"
     # t3.micro에서는 동시 외부 호출과 스레드 스택 메모리를 제한한다.
