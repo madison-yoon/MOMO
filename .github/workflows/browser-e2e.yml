@@ -53,6 +53,8 @@ jobs:
           RAG_ENABLED: "false"
           DB_USERNAME: root
           DB_PASSWORD: momo-e2e-password
+          # Browser E2E uses a disposable MySQL service; create its schema only in this CI profile.
+          SPRING_JPA_HIBERNATE_DDL_AUTO: update
           JWT_SECRET: TW9tb1Rlc3RPbmx5U2VjcmV0S2V5Rm9ySlZUVGVzdHMxMjM0NQ==
           # CI 서버에는 실제 .env를 복사하지 않고, 외부 인증을 하지 않는 테스트용 값만 제공한다.
           KOBIS_API: mock-kobis-api-key
