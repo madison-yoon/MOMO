@@ -15,9 +15,9 @@ React 카카오 버튼·콜백을 연결했다. Firebase 설정·기존 TokenPro
 
 ## 환경설정
 
-- 기존 `momo-backend/.env`의 `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET`을 재사용한다.
+- 저장소 루트 `.env`의 `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET`을 사용한다. 과거 하위 `.env`가 있으면 `scripts/merge-env-files.ps1`로 통합한다.
 - Redirect URI는 `application.properties`에 사용자가 설정한 값을 그대로 사용한다.
-- Spring Config import로 백엔드 폴더 및 프로젝트 루트 실행 시 `.env`를 읽는다.
+- Spring Config import는 백엔드 폴더 또는 프로젝트 루트에서 실행해도 저장소 루트 `.env`를 읽는다.
 - 현재 파일처럼 따옴표 없는 `KEY=value` properties 형식을 사용한다. 키와 비밀번호를 Git에 추가하지 않는다.
 - 환경설정이 없으면 일반 회원 기능은 유지하고 카카오 시작/교환 요청만 503으로 거부한다.
 - 인가 요청과 코드 교환은 동일한 서버 설정 Redirect URI를 사용한다. 카카오 콘솔과 정확히 일치해야 한다.
