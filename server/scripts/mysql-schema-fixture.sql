@@ -42,5 +42,5 @@ CREATE TABLE chat_images (
   deletion_pending BOOLEAN NOT NULL DEFAULT FALSE,
   KEY ix_chat_images_owner_created (owner_id, created_at),
   KEY ix_chat_images_pending_deletion (deletion_pending),
-  CONSTRAINT fk_chat_images_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+  CONSTRAINT fk_chat_images_owner FOREIGN KEY (owner_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
