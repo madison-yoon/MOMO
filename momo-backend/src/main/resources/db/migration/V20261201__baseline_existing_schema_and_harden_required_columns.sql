@@ -2,9 +2,13 @@
 -- This migration only adds/alters backward-compatible schema contracts. It never drops user data.
 
 SET @momo_ddl = (
-  SELECT IF(COUNT(*) = 1 AND MAX(column_type) = 'varchar(20)' AND MAX(is_nullable) = 'NO',
-    'SELECT 1',
-    'ALTER TABLE users ADD COLUMN provider VARCHAR(20) NOT NULL DEFAULT ''LOCAL''')
+  SELECT CASE
+    WHEN COUNT(*) = 0 THEN
+      'ALTER TABLE users ADD COLUMN provider VARCHAR(20) NOT NULL DEFAULT ''LOCAL'''
+    WHEN MAX(column_type) = 'varchar(20)' AND MAX(is_nullable) = 'NO' THEN 'SELECT 1'
+    ELSE
+      'ALTER TABLE users MODIFY COLUMN provider VARCHAR(20) NOT NULL DEFAULT ''LOCAL'''
+  END
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'provider'
 );
@@ -57,12 +61,15 @@ EXECUTE momo_stmt;
 DEALLOCATE PREPARE momo_stmt;
 
 SET @momo_ddl = (
-  SELECT IF(COUNT(*) = 1
-        AND MAX(column_type) = 'varchar(20)'
+  SELECT CASE
+    WHEN COUNT(*) = 0 THEN
+      'ALTER TABLE reviews ADD COLUMN index_status VARCHAR(20) NOT NULL DEFAULT ''INDEXING'''
+    WHEN MAX(column_type) = 'varchar(20)'
         AND MAX(is_nullable) = 'NO'
-        AND MAX(column_default) = 'INDEXING',
-    'SELECT 1',
-    'ALTER TABLE reviews ADD COLUMN index_status VARCHAR(20) NOT NULL DEFAULT ''INDEXING''')
+        AND MAX(column_default) = 'INDEXING' THEN 'SELECT 1'
+    ELSE
+      'ALTER TABLE reviews MODIFY COLUMN index_status VARCHAR(20) NOT NULL DEFAULT ''INDEXING'''
+  END
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'index_status'
 );
@@ -71,9 +78,11 @@ EXECUTE momo_stmt;
 DEALLOCATE PREPARE momo_stmt;
 
 SET @momo_ddl = (
-  SELECT IF(COUNT(*) = 1 AND MAX(column_type) = 'varchar(500)' AND MAX(is_nullable) = 'YES',
-    'SELECT 1',
-    'ALTER TABLE reviews ADD COLUMN index_error VARCHAR(500) NULL')
+  SELECT CASE
+    WHEN COUNT(*) = 0 THEN 'ALTER TABLE reviews ADD COLUMN index_error VARCHAR(500) NULL'
+    WHEN MAX(column_type) = 'varchar(500)' AND MAX(is_nullable) = 'YES' THEN 'SELECT 1'
+    ELSE 'ALTER TABLE reviews MODIFY COLUMN index_error VARCHAR(500) NULL'
+  END
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'index_error'
 );
@@ -82,11 +91,11 @@ EXECUTE momo_stmt;
 DEALLOCATE PREPARE momo_stmt;
 
 SET @momo_ddl = (
-  SELECT IF(COUNT(*) = 1
-        AND MAX(column_type) = 'datetime(6)'
-        AND MAX(is_nullable) = 'YES',
-    'SELECT 1',
-    'ALTER TABLE reviews ADD COLUMN indexed_at DATETIME(6) NULL')
+  SELECT CASE
+    WHEN COUNT(*) = 0 THEN 'ALTER TABLE reviews ADD COLUMN indexed_at DATETIME(6) NULL'
+    WHEN MAX(column_type) = 'datetime(6)' AND MAX(is_nullable) = 'YES' THEN 'SELECT 1'
+    ELSE 'ALTER TABLE reviews MODIFY COLUMN indexed_at DATETIME(6) NULL'
+  END
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'indexed_at'
 );
@@ -95,12 +104,13 @@ EXECUTE momo_stmt;
 DEALLOCATE PREPARE momo_stmt;
 
 SET @momo_ddl = (
-  SELECT IF(COUNT(*) = 1
-        AND MAX(column_type) = 'bigint'
+  SELECT CASE
+    WHEN COUNT(*) = 0 THEN 'ALTER TABLE movies ADD COLUMN row_version BIGINT NOT NULL DEFAULT 0'
+    WHEN MAX(column_type) = 'bigint'
         AND MAX(is_nullable) = 'NO'
-        AND MAX(column_default) = '0',
-    'SELECT 1',
-    'ALTER TABLE movies ADD COLUMN row_version BIGINT NOT NULL DEFAULT 0')
+        AND MAX(column_default) = '0' THEN 'SELECT 1'
+    ELSE 'ALTER TABLE movies MODIFY COLUMN row_version BIGINT NOT NULL DEFAULT 0'
+  END
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'movies' AND column_name = 'row_version'
 );
