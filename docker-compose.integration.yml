@@ -1,0 +1,31 @@
+services:
+  rag:
+    build:
+      context: ./MOMO-RAG
+      dockerfile: Dockerfile
+    image: momo-rag:integration
+
+  backend:
+    build:
+      context: ./momo-backend
+      dockerfile: Dockerfile
+    image: momo-backend:integration
+    environment:
+      # CI 전용: 실제 MySQL 컨테이너에 Hibernate가 격리 스키마를 생성한다.
+      # test 프로파일은 Firebase SDK 초기화를 제외하며 외부 연동 자격증명을 사용하지 않는다.
+      SPRING_PROFILES_ACTIVE: test
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      momo.catalog.sync.enabled: "false"
+      momo.catalog.enrichment.enabled: "false"
+      momo.poster.retry.enabled: "false"
+      momo.poster.migration.enabled: "false"
+      momo.poster.integrity.enabled: "false"
+      momo.boxoffice.scheduler.enabled: "false"
+
+  frontend:
+    build:
+      context: ./momo-frontend
+      dockerfile: Dockerfile
+      args:
+        REACT_APP_API_BASE_URL: ""
+    image: momo-frontend:integration
