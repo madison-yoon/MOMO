@@ -168,6 +168,7 @@ restore_last_good() {
     compose_files+=(-f "$APP_DIR/docker-compose.https.yml")
   fi
 
+  export RAG_ENABLED="$LAST_GOOD_RAG_ENABLED"
   if [[ "$LAST_GOOD_RAG_ENABLED" == "true" ]]; then
     export COMPOSE_PROFILES=rag
   else
