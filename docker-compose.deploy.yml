@@ -121,6 +121,8 @@ services:
       FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase-service-account.json
       MOMO_POSTER_DIR: /app/momo-data/posters
       MOMO_CHAT_IMAGE_DIR: /app/momo-data/chat-images
+      MOMO_CHAT_IMAGE_CLEANUP_ENABLED: ${MOMO_CHAT_IMAGE_CLEANUP_ENABLED:-true}
+      MOMO_CHAT_IMAGE_CLEANUP_INTERVAL_MS: ${MOMO_CHAT_IMAGE_CLEANUP_INTERVAL_MS:-60000}
       RAG_ENABLED: ${RAG_ENABLED:-false}
       RAG_ENGINE: ${RAG_ENGINE:-stub}
       RAG_BASE_URL: http://rag:8000
