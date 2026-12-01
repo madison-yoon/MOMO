@@ -16,11 +16,15 @@ powershell -ExecutionPolicy Bypass -File .\scripts\remove-nested-git.ps1
 
 ## 환경변수 파일 하나로 통합
 
-1. 저장소 루트에서 `.env.example`을 `.env`로 복사한다.
-2. 기존에 사용하던 DB 주소·계정·비밀번호·JWT 서명키와 외부 API 키를 루트 `.env`에 입력한다.
-3. Firebase 서비스 계정 파일은 `FIREBASE_CREDENTIALS_HOST_PATH`가 가리키는 경로에 둔다(기본 예시는 `momo-backend/config/firebase-service-account.json`). 이 파일은 Git에 커밋하지 않는다.
-4. 백엔드와 RAG 폴더의 개별 `.env.example`은 사용하지 않는다.
-5. 실제 `.env`는 로컬과 서버에 각각 생성하며 저장소에 올리지 않는다.
+기존 프로젝트를 루트 .env 통합 구조로 옮기는 경우 PowerShell에서 MOMO 저장소 루트 기준으로 먼저 실행한다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\\scripts\\merge-env-files.ps1
+```
+
+이 스크립트는 루트 및 기존 백엔드·프런트엔드·RAG .env를 읽어 루트 `.env.example`의 키 순서로 통합한다. 값이 충돌하면 중단하고 원본 파일을 보존한다. 통합에 성공하면 기존 파일을 저장소 밖 `momo-env-backup-<timestamp>`에 백업한 뒤 하위 .env만 삭제한다. 백업 폴더는 Git 저장소 밖에 생성되며 실제 비밀값을 출력하지 않는다.
+
+새 환경을 만드는 경우에는 저장소 루트에서 `.env.example`을 `.env`로 복사한다. 기존에 사용하던 DB 주소·계정·비밀번호·JWT 서명키와 외부 API 키를 루트 `.env`에 입력한다. Firebase 서비스 계정 파일은 `FIREBASE_CREDENTIALS_HOST_PATH`가 가리키는 경로에 둔다(기본 예시는 `momo-backend/config/firebase-service-account.json`). 이 파일은 Git에 커밋하지 않는다. 백엔드·RAG 전용 .env는 사용하지 않는다. 실제 `.env`는 로컬과 서버에 각각 생성하며 저장소에 올리지 않는다.
 
 Spring Boot는 프로젝트 루트 또는 `momo-backend` 작업 디렉터리에서 실행해도 루트 `.env`를 읽는다. FastAPI는 `MOMO-RAG` 작업 디렉터리에서 실행하며 `../.env`를 읽는다. Docker Compose는 프로젝트 루트의 동일한 `.env`에서 변수를 치환한다.
 
