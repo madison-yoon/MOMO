@@ -86,6 +86,9 @@ dependencies {
 // JUnit 테스트 실행 설정
 tasks.named('test') {
     useJUnitPlatform()
+    // Unit/repository tests use H2. MySQL-specific Flyway SQL is exercised only by
+    // the Docker Compose production integration job, which explicitly enables Flyway.
+    systemProperty 'spring.flyway.enabled', 'false'
     testLogging {
         events "failed"
         exceptionFormat "full"
