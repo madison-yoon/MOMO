@@ -11,7 +11,25 @@
 - 운영 DB 또는 파일 볼륨을 삭제하는 `docker compose down -v`는 사용하지 않는다.
 - 배포 SHA, 실패 원인, 실제 복구 결과를 작업 이력에 기록한다.
 
-## 2. 상태 점검
+## 2. EC2 리소스 프로파일
+
+운영 서버의 .env에는 MOMO_EC2_PROFILE을 반드시 기록한다.
+
+- micro: 1 GiB급 EC2 전용. Compose 메모리 제한을 낮추고 RAG 컨테이너를 실행하지 않는다. Swap 512 MiB 이상(권장 1 GiB)이 없으면 배포 스크립트가 중단한다.
+- standard: 최소 2 GiB RAM. RAG_ENABLED=true일 때만 rag 프로파일을 추가로 실행한다.
+
+micro 인스턴스에서 RAG_ENABLED=true를 사용하지 않는다. micro 프로파일은 저동시성·검증용 절충 구성이며 지속적인 Swap 사용은 성능 저하 신호다. Swap이 계속 사용되거나 OOM이 발생하면 더 큰 인스턴스로 전환한다.
+
+프로파일과 실제 자원을 확인한다.
+
+```bash
+grep '^MOMO_EC2_PROFILE=' .env
+free -h
+swapon --show
+docker stats --no-stream
+```
+
+## 3. 상태 점검
 
 EC2에서 저장소 루트로 이동한다.
 
@@ -41,7 +59,7 @@ docker volume ls
 
 정리되지 않은 컨테이너·이미지·볼륨을 무조건 prune하지 않는다. 특히 운영 MySQL, 포스터, 채팅 이미지 볼륨은 서비스 데이터다.
 
-## 3. 배포
+## 4. 배포
 
 1. PR의 단위 테스트, MySQL 통합 테스트, 브라우저 E2E, CodeQL 검증을 확인한다.
 2. 검증된 main 커밋의 40자리 SHA를 확인한다.
@@ -54,7 +72,7 @@ bash server/scripts/deploy.sh <40자리-main-commit-sha>
 
 배포 스크립트는 이미지 pull, MySQL baseline preflight, Flyway, Hibernate validate, DB schema preflight, 서비스 healthcheck, Nginx/API smoke test 순으로 실행한다. 성공 SHA는 `server/.deploy-state`에 권한 0600으로 기록한다.
 
-## 4. 배포 실패와 애플리케이션 롤백
+## 5. 배포 실패와 애플리케이션 롤백
 
 - 이미지 pull 또는 Compose 사전검사가 실패하면 기존 컨테이너는 변경하지 않는다.
 - 새 backend가 healthcheck를 통과하지 못하면 직전 성공 SHA를 재기동한다.
@@ -64,7 +82,7 @@ bash server/scripts/deploy.sh <40자리-main-commit-sha>
 
 현재 스크립트의 자동 rollback은 이미지/애플리케이션 버전을 이전 SHA로 복구하는 기능이다. 모든 DB 변경을 역방향으로 되돌리는 자동 down-migration 기능은 제공하지 않는다. 운영 마이그레이션은 가능한 한 backward-compatible add/change 방식으로 설계하고, 파괴적 변경은 별도 승인·백업·복구 계획을 요구한다.
 
-## 5. 백업과 복구
+## 6. 백업과 복구
 
 백업은 systemd timer를 통해 매일 실행한다. 마지막 실행 상태와 다음 실행 시각을 확인한다.
 
@@ -85,7 +103,7 @@ sudo systemctl status momo-backup.service --no-pager
 
 백업 성공 로그만으로 복구 가능성이 증명되지는 않는다. 정기적으로 격리된 복구 환경에서 복구 리허설을 수행하고 소요 시간과 누락 데이터를 기록한다.
 
-## 6. DB 마이그레이션
+## 7. DB 마이그레이션
 
 - 기존 DB를 대상으로 baseline을 수행하기 전에 `mysql-baseline-check.sh`가 통과해야 한다.
 - `flyway_schema_history`의 성공 버전과 실제 필수 스키마를 함께 확인한다.
@@ -93,7 +111,7 @@ sudo systemctl status momo-backup.service --no-pager
 - 신규 마이그레이션은 버전 번호, 변경 목적, 기존 데이터 영향, 잠금·실행 시간, 실패 후 재시도 가능성, 롤백/복구 계획을 PR에 기재한다.
 - DDL은 MySQL 8.4 기준으로 별도 Compose 통합 테스트를 통과시킨다. H2 테스트 성공만으로 MySQL DDL 호환성을 판단하지 않는다.
 
-## 7. 보안 사고·비밀정보 교체
+## 8. 보안 사고·비밀정보 교체
 
 - 비밀값이 로그, PR, 이슈, 빌드 산출물에 노출되면 우선 해당 키/토큰을 폐기·재발급한다. Git에서 문자열만 지우는 것으로 유출 대응을 끝내지 않는다.
 - JWT 서명키 교체는 기존 로그인 세션을 무효화할 수 있으므로 사용자 영향과 배포 시점을 계획한다.
@@ -101,7 +119,7 @@ sudo systemctl status momo-backup.service --no-pager
 - SSH는 개인 공인 IP(/32)만 허용하고 MySQL·backend·RAG 포트를 보안 그룹에 추가하지 않는다.
 - S3 백업 버킷은 Block Public Access를 유지하고, EC2 인스턴스 프로파일에는 지정 백업 prefix의 최소 권한만 부여한다.
 
-## 8. 현재 아키텍처의 의도된 제한
+## 9. 현재 아키텍처의 의도된 제한
 
 초기 비용을 제한하기 위해 EC2 단일 인스턴스를 사용한다. 따라서 EC2 장애, AZ 장애, 호스트 커널/디스크 장애에 대해 서비스 무중단을 보장하지 않는다. RTO/RPO는 실제 백업 주기와 복구 리허설 결과로 정해야 한다.
 
