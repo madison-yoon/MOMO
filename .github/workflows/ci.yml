@@ -334,6 +334,15 @@ jobs:
             -d "$LOGIN_PAYLOAD" \
             -o /tmp/micro-login-after-recreate.json
           jq -e '.accessToken | strings | length > 30' /tmp/micro-login-after-recreate.json
+          # Record post-workload resident memory, cgroup peak, resource caps, and OOM state.
+          for SERVICE in mysql backend frontend rag; do
+            CID="$($COMPOSE_MICRO ps -q "$SERVICE")"
+            test -n "$CID"
+            test "$(docker inspect -f '{{.State.OOMKilled}}' "$CID")" = "false"
+            docker inspect -f '{{.Name}} memory_limit={{.HostConfig.Memory}} memory_swap_limit={{.HostConfig.MemorySwap}} nano_cpus={{.HostConfig.NanoCpus}} oom={{.State.OOMKilled}}' "$CID"
+            docker exec "$CID" sh -c 'for FILE in memory.current memory.peak; do if [ -r "/sys/fs/cgroup/$FILE" ]; then printf "%s=" "$FILE"; cat "/sys/fs/cgroup/$FILE"; fi; done'
+          done
+          docker stats --no-stream "$MYSQL_CID" "$BACKEND_CID" "$FRONTEND_CID" "$RAG_CID"
       - name: Clean up micro profile
         if: always()
         run: docker compose -p momo-micro --profile rag --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml down -v --remove-orphans
