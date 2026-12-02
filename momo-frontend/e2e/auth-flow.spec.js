@@ -40,7 +40,7 @@ test("회원가입, 로그인, 로그아웃이 브라우저에서 이어진다",
   await expect(page).toHaveURL("http://127.0.0.1:3000/");
   const syncedResponse = await initialFavoritesSync;
   const authorization = (await syncedResponse.request().allHeaders()).authorization;
-  expect(authorization).toMatch(/^Bearer S+$/);
+  expect(authorization).toMatch(/^Bearer \\S+$/);
   expect(await page.evaluate(() => localStorage.getItem("accessToken"))).toBeNull();
   const authCookie = (await context.cookies("http://127.0.0.1:8111"))
     .find((cookie) => cookie.name === "momo_refresh");
