@@ -49,7 +49,7 @@ jobs:
             commands: [
               "set -Eeuo pipefail",
               "cd /opt/momo",
-              "APP_USER=$(stat -c '%U' /opt/momo)",
+              "APP_USER=$(stat -c %U /opt/momo)",
               "sudo -u \"$APP_USER\" git -C /opt/momo fetch --no-tags origin main",
               "sudo -u \"$APP_USER\" git -C /opt/momo checkout --detach --force \"\($sha)\"",
               "sudo -u \"$APP_USER\" git -C /opt/momo reset --hard \"\($sha)\"",
