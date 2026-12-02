@@ -127,10 +127,6 @@ public class AuthController {
                 }
         }
 
-        // 서비스 단위 테스트에서 사용하는 내부 헬퍼이며 HTTP 엔드포인트는 쿠키만 받는다.
-        public TokenRefreshResponse reissue(TokenRefreshRequest dto) {
-                return refreshTokenService.reissue(dto.refreshToken());
-        }
         // 3. 로그인한 회원 정보 조회
 
         @GetMapping("/me")
