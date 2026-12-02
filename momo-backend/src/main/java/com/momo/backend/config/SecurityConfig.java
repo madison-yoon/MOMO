@@ -78,7 +78,7 @@ public class SecurityConfig {
                                                 .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                                                 .requireCsrfProtectionMatcher(request ->
                                                                 HttpMethod.POST.matches(request.getMethod())
-                                                                                && "/api/auth/reissue".equals(request.getServletPath())))
+                                                                                && request.getRequestURI().endsWith("/api/auth/reissue")))
                                 .cors(cors -> {
                                 })
                                 .sessionManagement(session -> session
