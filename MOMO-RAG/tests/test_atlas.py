@@ -56,6 +56,37 @@ class Collection:
         return self.hits
 
 
+def test_environment_targets_isolate_same_review_id():
+    """실제 Atlas 없이 SDK의 DB·컬렉션 선택부터 수정·삭제·검색 격리까지 확인한다."""
+    ide, docker = Collection(), Collection()
+    collections = {"review_chunks": ide, "review_chunks_docker": docker}
+    api = Mock()
+    api.embeddings.create.side_effect = lambda **kw: NS(data=[
+        NS(index=i, embedding=[1., 0., 0.]) for i, _ in enumerate(kw["input"])])
+    common = dict(service_token="test", rag_engine="atlas", _env_file=None,
+                  mongodb_uri="mongodb://unused.invalid", embedding_dimensions=3)
+    # MongoClient 생성은 가짜 DB 라우터로 바꾸며 실제 소켓을 열지 않는다.
+    with patch("pymongo.MongoClient", return_value={"momo_rag": collections}):
+        local = engine.AtlasEngine(Settings(**common, mongodb_collection="review_chunks",
+                                           atlas_index_name="ide_index"), openai_client=api)
+        container = engine.AtlasEngine(Settings(**common, mongodb_collection="review_chunks_docker",
+                                               atlas_index_name="docker_index"), openai_client=api)
+    assert local.collection is ide and container.collection is docker
+    local.index(1, "movie", "IDE 제목", "IDE 본문", engine.review_fingerprint("IDE 제목", "IDE 본문", "movie"))
+    container.index(1, "movie", "Docker 제목", "Docker 본문", engine.review_fingerprint("Docker 제목", "Docker 본문", "movie"))
+    original_docker = copy.deepcopy(docker.docs)
+    local.index(1, "movie", "IDE 수정", "IDE 수정 본문", engine.review_fingerprint("IDE 수정", "IDE 수정 본문", "movie"))
+    assert docker.docs == original_docker
+    for atlas, collection, index in [(local, ide, "ide_index"), (container, docker, "docker_index")]:
+        doc = collection.docs[0]
+        collection.hits = [{**doc, "score": .99}]
+        hits = atlas.search("질문", [1], 5, {"1": doc["fingerprint"]})
+        assert len(hits) == 1 and hits[0].title == doc["title"]
+        assert collection.pipeline[0]["$vectorSearch"]["index"] == index
+    assert local.delete(1) > 0 and ide.docs == []
+    assert docker.docs == original_docker
+
+
 @pytest.fixture
 def setup():
     settings = Settings(service_token="test", _env_file=None, embedding_dimensions=3,

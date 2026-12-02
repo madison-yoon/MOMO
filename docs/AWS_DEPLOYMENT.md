@@ -112,7 +112,7 @@ HTTP/IP 초기 운영:
 - NGINX_CONFIG_FILE=./nginx/default.conf
 - SPRING_JPA_HIBERNATE_DDL_AUTO=validate
 - SPRING_FLYWAY_ENABLED=true
-- SPRING_FLYWAY_BASELINE_ON_MIGRATE=true
+- SPRING_FLYWAY_BASELINE_ON_MIGRATE=true: 기존 무이력 DB의 승인된 최초 전환 설정. 신규 설치 옵션은 false를 강제하며, 일반적인 이력 DB는 false 권장
 - SPRING_FLYWAY_BASELINE_VERSION=20261130
 - FIREBASE_CREDENTIALS_HOST_PATH=./momo-backend/config/firebase-service-account.json
 
@@ -126,7 +126,7 @@ sudo rm -f /tmp/firebase-service-account.json
 
 Git에 커밋하거나 채팅에 붙여넣지 않는다.
 
-실제 RAG를 켜려면 .env에서 다음 값을 설정한다.
+실제 RAG를 켜려면 .env에서 다음 값을 설정한다. 운영 컬렉션·인덱스는 아직 미확정이므로 팀이 원본 운영 MySQL과 대응을 확정하고 준비하기 전에는 RAG_ENABLED=false를 유지한다. 아래 빈 대상은 확정 후 채운다.
 
 ```dotenv
 MOMO_EC2_PROFILE=micro
@@ -137,11 +137,14 @@ RAG_QUERY_ENABLED=true
 RAG_REINDEX_ENABLED=false
 OPENAI_API_KEY=<OpenAI API 키>
 MONGODB_URI=<MongoDB Atlas 연결 문자열>
+PROD_MONGODB_DB=momo_rag
+PROD_MONGODB_COLLECTION=
+PROD_ATLAS_INDEX_NAME=
 DAILY_EMBEDDING_REQUESTS=100
 DAILY_LLM_REQUESTS=40
 ```
 
-`SERVICE_TOKEN`은 기존처럼 백엔드와 FastAPI가 공유하는 값으로 유지한다. MongoDB Atlas에는 `MONGODB_DB`, `MONGODB_COLLECTION`, `ATLAS_INDEX_NAME`, `EMBEDDING_DIMENSIONS=1536`에 맞는 컬렉션·벡터 인덱스가 준비되어 있어야 한다. 키와 연결 문자열은 Git·채팅에 올리지 않는다.
+`SERVICE_TOKEN`은 기존처럼 백엔드와 FastAPI가 공유하는 값으로 유지한다. MongoDB Atlas에는 `PROD_MONGODB_DB`, `PROD_MONGODB_COLLECTION`, `PROD_ATLAS_INDEX_NAME`, `EMBEDDING_DIMENSIONS=1536`에 맞는 컬렉션·벡터 인덱스가 준비되어 있어야 한다. 키와 연결 문자열은 Git·채팅에 올리지 않는다.
 
 RAG를 끄면 배포 스크립트가 기존 RAG 컨테이너를 정리한다. 켜면 RAG를 먼저 기동하고 /health readiness가 통과해야 배포를 계속한다. Atlas 모드의 readiness는 MongoDB ping을 확인하며 OpenAI 유료 요청은 보내지 않는다. 실제 질문·색인 시 OpenAI 및 Atlas 사용료가 별도로 발생할 수 있다. 기본 API 예산은 일일 embedding 100회·LLM 40회로 낮춰 두었으며 이는 청구 금액 보증이나 AWS 비용 제한이 아니다.
 
@@ -160,6 +163,8 @@ GitHub Container Registry 패키지는 저장소 공개 여부와 별개로 비�
 ## 6. 기존 로컬 DB 이전 및 Flyway
 
 운영 DB는 새 MySQL 컨테이너의 momo-mysql-data 볼륨에 저장한다. DB 볼륨은 컨테이너 재생성 후에도 유지되지만 백업을 대체하지 않는다.
+
+기존 데이터를 이전하는 경우에만 아래 덤프/복원 절차를 수행한다. 완전 신규 설치는 이 절차 아래의 명시적 신규 설치 옵션을 사용한다.
 
 1. 로컬 MySQL에서 현재 서비스가 사용하는 momo_db를 확인하고 백업을 만든다. 기존 DB에는 users, reviews, movies 등 MOMO 핵심 테이블이 존재해야 한다.
 2. 로컬 MySQL에서 일관된 시점으로 덤프한다.
@@ -187,7 +192,19 @@ docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh -c 
 docker compose --env-file .env -f docker-compose.deploy.yml exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh
 ```
 
-운영 배포는 기존 MOMO의 users, reviews, movies 테이블이 없으면 중단한다. 빈 DB에 baseline을 만들어 버리거나 애플리케이션 자동 DDL로 임의 초기화하지 않는다.
+일반 배포는 기존 MOMO의 users, reviews, movies 테이블이 없으면 중단한다. 기존 DB에는 자동 DDL이나 초기화 옵션을 사용하지 않는다.
+
+**기존 DB를 복원하지 않는 완전 신규 설치**는 덤프 복원 단계를 건너뛰고 다음 명시적 옵션을 사용한다.
+
+```bash
+bash server/scripts/deploy.sh <40자리-main-commit-sha> --initialize-empty-db <MYSQL_DATABASE와_같은_DB명>
+```
+
+성공 배포 이력과 Backend 컨테이너가 없어야 하며, MySQL 서비스의 DB명과 지정값이 같고 테이블·뷰·루틴·이벤트가 모두 비어 있어야 한다. 초기화는 자동 baseline=false에서 B20261130 + 기존 V 두 개를 실행하며 Hibernate validate와 기존 사후검사를 통과해야 성공한다. Micro 자원 제한과 기존 배포 잠금을 그대로 사용한다.
+
+성공 이후 같은 초기화 옵션을 다시 실행하면 거부한다. 이후에는 아래 일반 배포 명령만 사용한다. 실패 시 Volume을 삭제하지 않고 부분 스키마·Migration 이력을 확인한 뒤 복구를 승인받는다. 초기화 옵션은 기존 DB 업데이트/수선 도구가 아니다.
+
+Linux에서 설정 파일 권한을 확인한다(`server/mysql/conf.d/*.cnf`는 0644 등 다른 사용자의 쓰기 권한이 없어야 한다). Windows bind mount가 0777로 보이면 MySQL이 Micro 설정을 무시할 수 있다. 이 경우 Linux 파일시스템에 올바른 권한으로 배치하며 RAM/CPU 제한을 늘려 우회하지 않는다.
 
 7. 검증된 main 커밋 SHA로 배포 스크립트를 실행한다. Spring Boot가 기동할 때 Flyway가 먼저 버전 마이그레이션을 수행하고, Hibernate validate가 뒤이어 전체 엔티티 스키마를 검사한다.
 

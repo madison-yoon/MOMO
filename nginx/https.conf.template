@@ -1,7 +1,26 @@
+# Docker DNS를 주기적으로 다시 조회하여 backend 교체 후 주소를 갱신한다.
+resolver 127.0.0.11 valid=5s ipv6=off;
+resolver_timeout 3s;
+upstream momo_backend {
+    zone momo_backend 64k;
+    server backend:8111 resolve;
+}
+
+# SPA 내부 이동 전의 경로만 기록하고 쿼리·인증 헤더·쿠키는 기록하지 않는다.
+map $request_uri $momo_log_uri {
+    ~^(?<momo_path_only>[^?]*) $momo_path_only;
+    default $uri;
+}
+log_format momo_safe '$remote_addr $request_method $momo_log_uri $status '
+                     '$body_bytes_sent rt=$request_time upstream=$upstream_addr us=$upstream_status';
+
 # Generated from this template by server/scripts/render-https-config.sh.
 # Replace __MOMO_DOMAIN__ with the DNS name registered for this server.
 
 server {
+    access_log /dev/stdout momo_safe;
+    # 일반 프록시 오류의 원문 요청 노출을 막고 상태·시간은 안전한 접근 로그로 확인한다.
+    error_log /dev/stderr crit;
     listen 8080;
     server_name __MOMO_DOMAIN__;
 
@@ -16,6 +35,9 @@ server {
 }
 
 server {
+    access_log /dev/stdout momo_safe;
+    # 일반 프록시 오류의 원문 요청 노출을 막고 상태·시간은 안전한 접근 로그로 확인한다.
+    error_log /dev/stderr crit;
     listen 8443 ssl;
     server_name __MOMO_DOMAIN__;
 
@@ -36,7 +58,7 @@ server {
     }
 
     location /api/ {
-        proxy_pass http://backend:8111;
+        proxy_pass http://momo_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -48,7 +70,7 @@ server {
     }
 
     location /ws/ {
-        proxy_pass http://backend:8111;
+        proxy_pass http://momo_backend;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -61,7 +83,7 @@ server {
     }
 
     location /posters/ {
-        proxy_pass http://backend:8111;
+        proxy_pass http://momo_backend;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
         expires 1d;
@@ -69,11 +91,11 @@ server {
     }
 
     location /swagger-ui/ {
-        proxy_pass http://backend:8111;
+        proxy_pass http://momo_backend;
         proxy_set_header Host $host;
     }
     location /v3/api-docs/ {
-        proxy_pass http://backend:8111;
+        proxy_pass http://momo_backend;
         proxy_set_header Host $host;
     }
 

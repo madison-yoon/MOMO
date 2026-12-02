@@ -184,7 +184,8 @@ momo-frontend/src/styles/redesign/
 - Java 21
 - MySQL 8
 - Node.js 및 Yarn
-- 기존 MOMO 데이터베이스 및 외부 API 설정
+- 독립 MySQL 데이터베이스(신규 빈 DB는 Flyway로 생성 가능)
+- 외부 연동을 사용할 경우에만 해당 API 설정
 - JWT 및 Firebase 인증 설정
 
 ### 백엔드 실행
@@ -197,7 +198,22 @@ momo-frontend/src/styles/redesign/
 java -jar .\momo-backend\build\libs\momo-backend-0.0.1-SNAPSHOT.jar --spring.jpa.hibernate.ddl-auto=validate
 ```
 
-기존 데이터베이스 스키마와 실행 설정을 먼저 확인해야 합니다. 초기화 또는 스키마 자동 변경을 전제로 실행하지 않습니다.
+기존 DB는 백업·스키마·Flyway 이력을 먼저 확인합니다. 신규 **빈** DB는 B20261130과 기존 V 두 개로 초기화하며 Hibernate는 `validate`만 수행합니다. 기존 DB를 자동 초기화하거나 삭제하지 않습니다.
+
+### 신규 Clone 이후 로컬 Docker 실행
+
+팀 PR 병합 이후에는 병합된 팀 main을 새 경로에 Clone하고 루트 `.env.example`을 `.env`로 복사합니다. 실제 비밀값과 Firebase 파일은 별도로 안전하게 준비합니다. 기존 개발/운영 DB나 Volume을 복사해서 초기화 대상으로 사용하지 않습니다.
+
+`DOCKER_DB_USERNAME`(root 금지), `DOCKER_DB_PASSWORD`, `DOCKER_MYSQL_ROOT_PASSWORD`를 채우고, 필요하면 `DOCKER_MYSQL_DATABASE`를 지정합니다. 로컬은 전용 mysql 서비스와 Volume을 사용하며 이전 `DOCKER_DB_URL`은 사용하지 않습니다. MySQL 포트는 호스트에 공개하지 않습니다.
+
+```powershell
+docker compose -p momo-local --env-file .env -f docker-compose.yml config --quiet
+docker compose -p momo-local --env-file .env -f docker-compose.yml up -d --build --wait
+```
+
+로컬 공개 주소는 `http://localhost:8088`입니다. 실제 Atlas/API 연결 전에는 `RAG_ENGINE=stub`과 환경별 대상/키를 확인합니다. 이 기본 실행 명령은 외부 연동 차단용 테스트 구성이 아니므로 실제 키를 넣은 환경에서 외부 호출이 생길 수 있습니다.
+
+[DB 초기화·기존 DB 보호](docs/DATABASE.md), [배포 설정](docs/DEPLOYMENT.md), [AWS 최초 설치](docs/AWS_DEPLOYMENT.md), [운영 절차](docs/OPERATIONS_RUNBOOK.md)를 따릅니다. 신규 AWS 설치는 `deploy.sh <SHA> --initialize-empty-db <DB명>`, 이후 업데이트는 기존 `deploy.sh <SHA>`를 사용합니다. 실서버 적용은 별도 검증·승인 후 진행합니다.
 
 ### 프론트엔드 실행
 

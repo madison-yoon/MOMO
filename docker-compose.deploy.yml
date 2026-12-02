@@ -16,9 +16,11 @@ services:
       RAG_MAX_WORKER_THREADS: ${RAG_MAX_WORKER_THREADS:-8}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       MONGODB_URI: ${MONGODB_URI:-}
-      MONGODB_DB: ${MONGODB_DB:-momo_rag}
-      MONGODB_COLLECTION: ${MONGODB_COLLECTION:-review_chunks}
-      ATLAS_INDEX_NAME: ${ATLAS_INDEX_NAME:-review_vector_index}
+      MONGODB_DB: ${PROD_MONGODB_DB:-momo_rag}
+      # 운영 Atlas는 명시적으로 지정합니다. 누락 시 개발 컬렉션으로 대체하지 않습니다.
+      # Stub는 빈 값으로 실행 가능하며 Atlas는 Settings 검증에서 기동을 거부합니다.
+      MONGODB_COLLECTION: ${PROD_MONGODB_COLLECTION:-}
+      ATLAS_INDEX_NAME: ${PROD_ATLAS_INDEX_NAME:-}
       OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4.1-mini}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1536}

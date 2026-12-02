@@ -1,11 +1,12 @@
+from pathlib import Path
 from typing import Literal
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """서비스 토큰은 환경변수 또는 추적하지 않는 .env에서 읽는다."""
-    model_config = SettingsConfigDict(env_file="../.env", env_file_encoding="utf-8", extra="ignore")
+    """파일 위치로 최상위 .env를 선택하며 명시적 환경변수가 우선한다."""
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent.parent / ".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True)
     service_token: str = Field(min_length=1)
     rag_engine: Literal["stub", "atlas"] = "stub"
     # t3.micro에서는 동시 외부 호출과 스레드 스택 메모리를 제한한다.
@@ -37,4 +38,13 @@ class Settings(BaseSettings):
     def valid_chunking(self):
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("chunk_overlap must be smaller than chunk_size")
+        return self
+
+    @model_validator(mode="after")
+    def valid_atlas_target(self):
+        """Atlas 연결 전에 대상 누락을 거부하며 Stub에는 외부 설정을 요구하지 않는다."""
+        if self.rag_engine == "atlas":
+            targets = (self.mongodb_db, self.mongodb_collection, self.atlas_index_name)
+            if any(not target.strip() for target in targets):
+                raise ValueError("Atlas target requires MONGODB_DB, MONGODB_COLLECTION and ATLAS_INDEX_NAME")
         return self

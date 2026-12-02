@@ -23,7 +23,8 @@ RUN apt-get update \
     && mkdir -p /app/momo-data/posters /app/momo-data/chat-images \
     && chown -R momo:momo /app
 COPY --from=build --chown=momo:momo /workspace/image/app.jar /app/app.jar
+COPY --chown=momo:momo --chmod=0444 docker/dns.security.properties /app/dns.security.properties
 USER 10001:10001
 EXPOSE 8111
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0 -Dfile.encoding=UTF-8"
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-Djava.security.properties=file:/app/dns.security.properties", "-jar", "/app/app.jar"]

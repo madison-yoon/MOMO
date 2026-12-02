@@ -7,11 +7,19 @@ STATE_FILE="$SCRIPT_DIR/.deploy-state"
 LOCK_FILE="$SCRIPT_DIR/.deploy.lock"
 ENV_FILE="$APP_DIR/.env"
 
-if [[ $# -ne 1 || ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
-  echo "사용법: bash server/scripts/deploy.sh <40자리-commit-sha>" >&2
+if [[ $# -lt 1 || ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "사용법: bash server/scripts/deploy.sh <40자리-commit-sha> [--initialize-empty-db <DB명>]" >&2
   exit 2
 fi
 RELEASE_SHA="$1"
+INITIALIZE_DB=""
+if [[ $# -ne 1 ]]; then
+  if [[ $# -ne 3 || "$2" != "--initialize-empty-db" || ! "$3" =~ ^[a-zA-Z][a-zA-Z0-9_]{0,63}$ ]]; then
+    echo "신규 설치는 --initialize-empty-db <DB명>을 명시해야 합니다." >&2
+    exit 2
+  fi
+  INITIALIZE_DB="$3"
+fi
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "루트 .env가 없습니다: $ENV_FILE" >&2
@@ -22,6 +30,8 @@ read_env() {
   local key="$1"
   local value
   value="$(grep -m1 "^$key=" "$ENV_FILE" | cut -d= -f2- || true)"
+  # Accept a Windows-authored .env without treating its CR as part of a flag/path.
+  value="${value%$'\r'}"
   printf '%s' "$value"
 }
 
@@ -114,6 +124,15 @@ if [[ -n "$DDL_AUTO" && "$DDL_AUTO" != "validate" ]]; then
   exit 1
 fi
 export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
+if [[ -n "$INITIALIZE_DB" ]]; then
+  if [[ -n "$CURRENT_SHA" ]]; then
+    echo "성공 배포 이력이 있는 환경은 초기화할 수 없습니다. 일반 배포 명령을 사용하세요." >&2
+    exit 1
+  fi
+  # Empty schemas are created by B+V SQL, never by a baseline history marker.
+  export SPRING_FLYWAY_ENABLED=true
+  export SPRING_FLYWAY_BASELINE_ON_MIGRATE=false
+fi
 
 WEB_PORT="$(read_env WEB_PORT)"
 WEB_PORT="${WEB_PORT:-80}"
@@ -163,6 +182,9 @@ fi
 
 dc() {
   docker compose --project-directory "$APP_DIR" --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
+}
+empty_db_check() {
+  dc exec -T -e "MOMO_EXPECTED_DATABASE=$INITIALIZE_DB" mysql sh < "$SCRIPT_DIR/mysql-empty-check.sh"
 }
 
 export MOMO_BACKEND_IMAGE="ghcr.io/madison-yoon/momo-backend:$RELEASE_SHA"
@@ -235,6 +257,17 @@ if ! dc config --quiet; then
   echo "운영 Compose 설정 검증에 실패했습니다. 이미지 배포를 중단합니다." >&2
   exit 1
 fi
+if [[ -n "$INITIALIZE_DB" && -n "$(dc ps -aq backend)" ]]; then
+  echo "Backend 컨테이너가 있는 환경은 신규 설치 대상이 아닙니다. 초기화를 중단합니다." >&2
+  exit 1
+fi
+if [[ -n "$INITIALIZE_DB" ]]; then
+  # Reject the wrong/non-empty target BEFORE reconciling RAG or running any app.
+  if ! dc up -d --wait --wait-timeout 360 mysql || ! empty_db_check; then
+    echo "신규 설치 대상 검증 실패. 기존 서비스와 DB를 초기화하지 않습니다." >&2
+    exit 1
+  fi
+fi
 
 echo "배포 이미지: $RELEASE_SHA"
 if ! dc pull; then
@@ -264,7 +297,13 @@ if ! dc up -d --wait --wait-timeout 360 mysql; then
   restore_last_good || true
   exit 1
 fi
-if ! dc exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh; then
+if [[ -n "$INITIALIZE_DB" ]]; then
+  if ! empty_db_check; then
+    echo "지정한 빈 DB가 확인되지 않았습니다. 초기화 및 Backend 시작을 거부합니다." >&2
+    # No migration has run. Do not try a previous image or modify this database.
+    exit 1
+  fi
+elif ! dc exec -T mysql sh /usr/local/bin/mysql-baseline-check.sh; then
   echo "기존 MOMO DB가 확인되지 않았습니다. 기존 momo_db 덤프를 복원한 뒤 다시 배포하세요." >&2
   restore_last_good || true
   exit 1

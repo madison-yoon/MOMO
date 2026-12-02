@@ -70,7 +70,9 @@ docker volume ls
 bash server/scripts/deploy.sh <40자리-main-commit-sha>
 ```
 
-배포 스크립트는 이미지 pull, MySQL baseline preflight, Flyway, Hibernate validate, DB schema preflight, 서비스 healthcheck, Nginx/API smoke test 순으로 실행한다. 성공 SHA는 `server/.deploy-state`에 권한 0600으로 기록한다.
+최초 빈 DB 설치에만 `deploy.sh <SHA> --initialize-empty-db <DB명>`을 명시한다. DB 식별자·빈 스키마·이력/Backend 부재 확인을 통과해야 하며 초기화 실행에서 자동 baseline을 끈다. 성공 후에는 일반 배포를 사용하고, 실패한 부분 스키마는 자동 삭제/repair하지 않는다. [DB 관리](DATABASE.md)를 따른다.
+
+배포 스크립트는 이미지 pull, MySQL baseline preflight, Flyway, Hibernate validate, DB schema preflight, 서비스 healthcheck, Nginx/API smoke test 순으로 실행한다. 성공 SHA는 `server/scripts/.deploy-state`에 권한 0600으로 기록한다.
 
 ## 5. 배포 실패와 애플리케이션 롤백
 
@@ -126,3 +128,24 @@ sudo systemctl status momo-backup.service --no-pager
 WebSocket 접속자 상태와 실시간 브로드캐스트, 메시지 전송 제한 버킷은 애플리케이션 프로세스 범위다. 채팅 본문과 이미지 메타데이터는 MySQL에 영속화하지만, 여러 backend 인스턴스로 수평 확장하려면 Redis Pub/Sub 또는 메시지 브로커 기반의 세션·이벤트 동기화와 분산 rate limiter가 별도 필요하다.
 
 무중단 다중 AZ, 자동 트래픽 우회, RDS 고가용성, 중앙 집중형 로그/메트릭·알림, 자동 키 회전은 초기 단일 EC2 구성에 포함되지 않는다. 서비스 규모와 운영 요구가 생기면 별도 설계·비용 검토 후 추가한다.
+
+
+## 10. Nginx 주소 갱신 및 인증정보 로그 보호
+
+Nginx 1.30의 공유 upstream과 `resolve`, Docker DNS(`127.0.0.11`, 캐시 5초)를 사용한다. Backend만 재생성해도 Nginx 재시작 없이 새 주소를 조회한다. 교체 도중의 일시적인 502나 기존 WebSocket 연결 종료는 발생할 수 있으며, 단일 Backend의 무중단 배포를 보장하지 않는다. `/api/`, `/ws/`, `/posters/` 및 문서 프록시는 URI와 쿼리를 그대로 전달한다.
+
+HTTP와 HTTPS 모두 접근 로그에 메서드, 쿼리를 제외한 원래 경로, 상태, 전송 크기, 처리 시간, upstream 주소·상태만 기록한다. OAuth 콜백의 code/state, 토큰, Authorization, Cookie, Referer는 접근 로그에 기록하지 않는다. 실제 전달되는 인증 헤더와 쿼리는 변경하지 않는다.
+
+Nginx 오류 로그는 별도 형식 마스킹을 지원하지 않으므로 서버 범위의 오류 로그 수준을 `crit`로 제한해 일반 프록시 오류에 붙는 원문 쿼리 노출을 줄인다. 4xx/5xx 진단은 안전한 접근 로그를 먼저 사용한다. 이는 치명적 오류·전역 시작 로그와 애플리케이션 로그까지 완전히 마스킹하는 보장은 아니다. URL 경로 자체에 비밀값을 넣지 않고, 운영 로그의 접근 권한과 보관 기간을 관리한다. 자세한 원문 오류 로그 활성화가 필요하면 인증정보 노출 위험을 먼저 검토한다.
+
+## RAG 재기동 후 재색인 진단
+
+RAG가 healthy인데 첫 재색인이 `INDEX_ResourceAccessException`이면, 먼저 Backend에서 RAG의
+health와 이름 해석을 확인한다. Docker Backend는 실패한 DNS 조회 캐시를 끄는 시작 설정을
+포함하며, 성공 DNS 캐시·TLS 기본값·Micro 메모리/JVM 옵션은 유지한다. 자동 HTTP 재전송은 없다.
+자세한 재현 조건과 Stub 데이터 복원은 [RAG README](../MOMO-RAG/README.md#docker-rag-재시작과-dns)를 따른다.
+실제 서비스 장애는 이 설정만으로 복구되지 않으며 실패한 요청은 원인 확인 후 명시적으로 재시도한다.
+
+MySQL 설정 파일이 world-writable이면 MySQL이 파일을 무시할 수 있다. Micro 검증/배포 시 Linux
+파일 권한(예: 0644)과 `@@performance_schema=0`, buffer pool 48MiB, max_connections 12를 확인한다.
+Windows 마운트 권한 문제를 RAM/CPU 제한 완화로 우회하지 않는다.
