@@ -4,6 +4,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 STATE_FILE="$SCRIPT_DIR/.deploy-state"
+source "$SCRIPT_DIR/deploy-helpers.sh"
 LOCK_FILE="$SCRIPT_DIR/.deploy.lock"
 ENV_FILE="$APP_DIR/.env"
 
@@ -249,6 +250,16 @@ restore_last_good() {
 if ! docker info >/dev/null 2>&1; then
   echo "Docker daemon에 접근할 수 없습니다. Docker 서비스와 사용자 권한을 확인하세요." >&2
   exit 1
+fi
+
+# The last-good mode is inferred from the currently running frontend container.
+# This repairs stale .deploy-state flags without changing the running service.
+LIVE_HTTPS_ENABLED=""
+if LIVE_HTTPS_ENABLED="$(momo_detect_live_https_mode)"; then
+  if [[ "$LAST_GOOD_HTTPS_ENABLED" != "$LIVE_HTTPS_ENABLED" ]]; then
+    echo "배포 상태 파일의 HTTPS 값($LAST_GOOD_HTTPS_ENABLED)과 실행 중 Frontend 포트 구성이 다릅니다. 실제 포트 구성($LIVE_HTTPS_ENABLED)을 복구 기준으로 사용합니다."
+  fi
+  LAST_GOOD_HTTPS_ENABLED="$LIVE_HTTPS_ENABLED"
 fi
 
 MEM_TOTAL_KB="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
