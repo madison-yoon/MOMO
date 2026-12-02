@@ -43,19 +43,29 @@ public interface ReviewReactionRepository
         Long getReviewId();
         long getLikeCount();
         long getDislikeCount();
+        Integer getMyReaction();
     }
 
-    // 리뷰 존재 여부와 좋아요·싫어요 수를 한 번의 DB 쿼리로 조회한다.
+    // 공개 집계 수와 로그인 사용자의 반응을 한 SQL에서 함께 조회한다.
+    // 비회원(userId=null)은 myReaction=null로 반환한다.
     @Query("""
             select review.reviewId as reviewId,
                    count(case when reaction.liked = true then 1 end) as likeCount,
-                   count(case when reaction.liked = false then 1 end) as dislikeCount
+                   count(case when reaction.liked = false then 1 end) as dislikeCount,
+                   max(case
+                       when reaction.user.userId = :userId
+                       then case when reaction.liked = true then 1 else 0 end
+                       else null
+                   end) as myReaction
             from Review review
             left join ReviewReactions reaction on reaction.review = review
             where review.reviewId = :reviewId
             group by review.reviewId
             """)
-    ReviewResponseSummary findResponseSummaryByReviewId(@Param("reviewId") Long reviewId);
+    ReviewResponseSummary findResponseSummaryByReviewId(
+            @Param("reviewId") Long reviewId,
+            @Param("userId") Long userId
+    );
 
     // 특정 회원이 특정 리뷰에 남긴 반응 조회
     Optional<ReviewReactions> findByUser_UserIdAndReview_ReviewId(
