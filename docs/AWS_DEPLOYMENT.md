@@ -155,14 +155,15 @@ RAG를 끄면 배포 스크립트가 기존 RAG 컨테이너를 정리한다. �
 배포는 `madison-yoon/MOMO` 저장소의 GitHub Actions가 수행한다.
 
 1. PR에서는 Backend Gradle, Python RAG, Frontend, Docker Compose 통합·마이크로 프로파일 검증만 실행한다. PR과 feature 브랜치에서는 GHCR에 이미지를 게시하거나 AWS 배포를 실행하지 않는다.
-2. `main`에 push되면 동일한 CI 검증을 모두 통과한 뒤 Backend, Frontend, RAG 이미지를 GHCR에 게시한다.
-3. 이미지 태그는 해당 main 커밋의 40자리 SHA로 고정한다.
+2. `main`에 push되면 Backend/RAG/Frontend 및 Docker Compose·micro 프로파일 검증을 수행한다.
+3. 모든 검증이 성공한 뒤 별도 `publish-images` Job이 GHCR에 Backend, Frontend, RAG 이미지를 한 번만 게시한다. 이 Job에만 `packages:write` 권한을 부여하며 PR 검증 Job에는 패키지 게시 권한을 주지 않는다.
+4. 이미지 태그는 해당 main 커밋의 40자리 SHA로 고정한다.
    - `ghcr.io/madison-yoon/momo-backend:<SHA>`
    - `ghcr.io/madison-yoon/momo-frontend:<SHA>`
    - `ghcr.io/madison-yoon/momo-rag:<SHA>`
-4. 이미지 게시까지 성공한 CI workflow가 완료되면 Deploy workflow가 같은 SHA를 AWS Systems Manager(SSM)로 EC2에 전달한다.
-5. EC2는 `/opt/momo` 저장소를 해당 SHA로 전환하고 기존 `server/scripts/deploy.sh`를 실행한다. 스크립트의 MySQL 사전검사, Flyway, Hibernate validate, Compose healthcheck, Nginx/API smoke test 및 실패 시 이전 성공 SHA 복구를 유지한다.
-6. GitHub Actions는 SSM 명령이 접수된 것으로 성공 처리하지 않는다. SSM 최종 상태가 `Success`여야 배포 Job이 성공한다.
+5. GHCR 게시 Job까지 포함한 CI workflow가 성공으로 완료된 후 Deploy workflow가 같은 SHA를 AWS Systems Manager(SSM)로 EC2에 전달한다. 따라서 이미지 게시가 끝나기 전에 배포가 시작되지 않는다.
+6. EC2는 `/opt/momo` 저장소를 해당 SHA로 전환하고 기존 `server/scripts/deploy.sh`를 실행한다. 스크립트의 MySQL 사전검사, Flyway, Hibernate validate, Compose healthcheck, Nginx/API smoke test 및 실패 시 이전 성공 SHA 복구를 유지한다.
+7. GitHub Actions는 SSM 명령이 접수된 것으로 성공 처리하지 않는다. SSM 최종 상태가 `Success`여야 배포 Job이 성공한다.
 
 ### GitHub Actions Secrets
 
@@ -174,6 +175,8 @@ GitHub 저장소 Settings → Secrets and variables → Actions → Repository s
 | `AWS_SECRET_ACCESS_KEY` | 해당 IAM Secret Access Key |
 | `AWS_EC2_INSTANCE_ID` | 시드니 리전 EC2 인스턴스 ID |
 
+`AWS_EC2_INSTANCE_ID`는 EC2 콘솔의 Instance ID 전체를 입력한다. 형식은 `i-` 뒤에 소문자 16진수 8자리 또는 17자리이며, 인스턴스 Name, 퍼블릭 IP, ARN, URL을 넣으면 안 된다. 배포 workflow는 누락·형식 오류를 SSM 호출 전에 명확한 오류로 중단한다.
+ 
 AWS 리전은 워크플로에 `ap-southeast-2`로 고정되어 있다. Access Key는 AWS 계정 루트 키가 아니라 배포에 필요한 권한을 부여한 IAM 사용자 키를 사용한다. 키 값은 저장소 파일, 코드, 일반 Variables에 넣지 않는다.
 
 ### IAM 권한과 EC2 사전 조건
