@@ -10,13 +10,19 @@ test.each(["local-member", "kakao-generated"])("%s 로그인은 기존 회원정
     completeLogin({ loginId, nickname: "검증회원", accessToken: "test-access", refreshToken: "test-refresh" });
     expect(localStorage.getItem("username")).toBeNull();
     expect(localStorage.getItem("nickname")).toBeNull();
-    expect(storeLoginTokens).toHaveBeenCalledWith("test-access", "test-refresh");
+    expect(storeLoginTokens).toHaveBeenCalledWith("test-access");
     expect(toast).toHaveBeenCalledTimes(1);
   } finally { window.removeEventListener("momo-toast", toast); }
 });
 
-test("토큰 누락 시 기존 회원정보를 덮어쓰지 않는다", () => {
-  expect(() => completeLogin({ loginId: "other", accessToken: "test-access" })).toThrow();
+test("Refresh Token JSON이 없어도 HttpOnly 쿠키로 전달된 로그인은 완료한다", () => {
+  expect(completeLogin({ loginId: "other", accessToken: "test-access" })).toBe("회원");
+  expect(storeLoginTokens).toHaveBeenCalledWith("test-access");
   expect(localStorage.getItem("username")).toBeNull();
+  expect(localStorage.getItem("nickname")).toBeNull();
+});
+
+test("Access Token이 없으면 로그인 완료를 거부한다", () => {
+  expect(() => completeLogin({ loginId: "other" })).toThrow();
   expect(storeLoginTokens).not.toHaveBeenCalled();
 });
