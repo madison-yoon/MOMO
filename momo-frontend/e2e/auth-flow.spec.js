@@ -42,7 +42,7 @@ test("회원가입, 로그인, 로그아웃이 브라우저에서 이어진다",
   const authorization = (await syncedResponse.request().allHeaders()).authorization;
   expect(authorization).toMatch(/^Bearer \S+$/);
   expect(await page.evaluate(() => localStorage.getItem("accessToken"))).toBeNull();
-  const authCookie = (await context.cookies("http://127.0.0.1:8111"))
+  const authCookie = (await context.cookies())
     .find((cookie) => cookie.name === "momo_refresh");
   expect(authCookie).toMatchObject({
     httpOnly: true,
@@ -86,7 +86,7 @@ test("회원가입, 로그인, 로그아웃이 브라우저에서 이어진다",
 
   await page.getByRole("button", { name: "로그아웃" }).click();
   await expect(page.getByRole("link", { name: "로그인" })).toBeVisible();
-  await expect.poll(async () => (await context.cookies("http://127.0.0.1:8111"))
+  await expect.poll(async () => (await context.cookies())
     .some((cookie) => cookie.name === "momo_refresh")).toBe(false);
   await expect(page.evaluate(() => localStorage.getItem("accessToken"))).resolves.toBeNull();
   await expect(page.getByRole("button", { name: "로그아웃" })).toHaveCount(0);
