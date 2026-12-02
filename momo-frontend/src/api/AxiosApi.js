@@ -10,6 +10,9 @@ let authSessionVersion = 0;
 let accessToken = null;
 let activeSessionMarker = null;
 let refreshPromise = null;
+let restoreSessionPromise = null;
+let restoreSessionMarker = null;
+let restoreSessionValue = false;
 let isHandlingAuthExpired = false;
 
 export const getAuthSessionVersion = () => authSessionVersion;
@@ -55,8 +58,26 @@ export const getAuthSessionMarker = () => {
     marker = newSessionMarker();
     localStorage.setItem("momo-auth-session-id", marker);
   }
+  activeSessionMarker = marker;
   return marker;
 };
+
+// Invalidate the in-memory token when another tab logs in, logs out, or switches accounts.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== "momo-auth-session-id" || !event.newValue
+        || event.newValue === activeSessionMarker) return;
+    authSessionVersion += 1;
+    accessToken = null;
+    activeSessionMarker = event.newValue;
+    refreshPromise = null;
+    restoreSessionPromise = null;
+    restoreSessionMarker = null;
+    restoreSessionValue = false;
+    isHandlingAuthExpired = false;
+    window.dispatchEvent(new Event("momo-auth-changed"));
+  });
+}
 
 // 전체 페이지 이동 후에도 같은 로그인인지 확인한다. 토큰 재발급은 이 식별자를 변경하지 않는다.
 export const getAuthSessionIdentity = () => accessToken ? getAuthSessionMarker() : null;
@@ -87,6 +108,9 @@ export const storeLoginTokens = (newAccessToken) => {
   // 이전 버전에서 저장한 토큰은 새 계약으로 이동한 뒤 즉시 제거한다.
   localStorage.removeItem("accessToken");
   localStorage.removeItem("refreshToken");
+  restoreSessionPromise = null;
+  restoreSessionMarker = null;
+  restoreSessionValue = false;
 
   window.dispatchEvent(new Event("momo-auth-changed"));
 };
@@ -107,8 +131,11 @@ export const clearAuthSession = (expectedSessionVersion = authSessionVersion) =>
   // 이전 버전에서 저장한 이메일도 인증 종료 시 정리한다.
   localStorage.removeItem("email");
 
-  // 기존 Promise는 취소할 수 없지만, 새 세션은 새 재발급을 시작할 수 있다.
+  // 이전 세션의 복원 응답이 새 세션에 반영되지 않게 초기화한다.
   refreshPromise = null;
+  restoreSessionPromise = null;
+  restoreSessionMarker = null;
+  restoreSessionValue = false;
 
   window.dispatchEvent(new Event("momo-auth-changed"));
   return true;
@@ -187,17 +214,32 @@ const reissueAccessToken = () => {
 // 최초 페이지 로드에서 HttpOnly Refresh Cookie로 메모리 Access Token을 복원한다.
 export const restoreAuthSession = async () => {
   if (accessToken) return true;
-  try {
-    await reissueAccessToken();
-    return Boolean(accessToken);
-  } catch (error) {
-    if (error?.response?.status === 401 || error?.code === "MOMO_AUTH_SESSION_CHANGED") {
-      accessToken = null;
+  const marker = getAuthSessionMarker();
+  if (restoreSessionMarker === marker && restoreSessionPromise) return restoreSessionPromise;
+  if (restoreSessionMarker === marker) return restoreSessionValue;
+
+  restoreSessionMarker = marker;
+  restoreSessionValue = false;
+  const currentPromise = reissueAccessToken()
+    .then(() => {
+      restoreSessionValue = Boolean(accessToken);
+      return restoreSessionValue;
+    })
+    .catch((error) => {
+      if (error?.response?.status === 401 || error?.code === "MOMO_AUTH_SESSION_CHANGED") {
+        accessToken = null;
+        restoreSessionValue = false;
+        return false;
+      }
+      // Temporary network/5xx errors may be retried on the next explicit restoration attempt.
+      restoreSessionMarker = null;
       return false;
-    }
-    // 일시적인 네트워크·5xx 오류는 로그인 세션을 지우지 않는다.
-    return false;
-  }
+    })
+    .finally(() => {
+      if (restoreSessionPromise === currentPromise) restoreSessionPromise = null;
+    });
+  restoreSessionPromise = currentPromise;
+  return currentPromise;
 };
 
 // ========================================
