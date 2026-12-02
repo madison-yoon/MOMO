@@ -198,42 +198,19 @@ function ReviewDetail() {
           const userData = results[1].value.data;
           setCurrentUser(userData);
 
-          // 로그인 회원의 현재 리뷰 반응을 조회한다.
-          if (userData) {
-            try {
-              const reactionResponse = await AxiosApi.reviewMyReactionGet(reviewId, signal);
-              if (!active) return;
-              setMyReaction(
-                typeof reactionResponse.data === "boolean"
-                  ? reactionResponse.data
-                  : null,
-              );
-            } catch (reactionError) {
-              if (
-                !signal.aborted &&
-                reactionError.code !== "ERR_CANCELED" &&
-                reactionError.name !== "CanceledError" &&
-                reactionError.response?.status !== 401
-              ) {
-                console.error("내 리뷰 반응 조회 실패:", safeRequestFailure(reactionError));
-              }
-              setMyReaction(null);
-            }
-          } else {
-            setMyReaction(null);
-          }
         } else {
           setCurrentUser(null);
-          setMyReaction(null);
         }
 
-        // 좋아요 / 싫어요 개수
+        // 반응 수와 현재 사용자의 선택은 /reactions 한 번의 요청으로 함께 조회한다.
         if (results[2].status === "fulfilled") {
           const data = results[2].value.data;
 
           setLikeCount(data.likeCount || 0);
           setDislikeCount(data.dislikeCount || 0);
+          setMyReaction(typeof data.myReaction === "boolean" ? data.myReaction : null);
         } else {
+          setMyReaction(null);
           console.error("반응 개수 조회 실패:", safeRequestFailure(results[2].reason));
         }
 
