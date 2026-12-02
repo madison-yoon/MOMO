@@ -63,9 +63,10 @@ docker volume ls
 
 1. PR에서 CI가 통과한 변경을 main에 반영한다.
 2. main push 시 GitHub Actions가 Backend/RAG/Frontend 테스트와 Docker 통합·micro 프로파일 검증을 수행한다.
-3. 모든 검증이 성공하면 같은 커밋 SHA로 GHCR 이미지 3개를 게시하고, Deploy workflow가 시드니 EC2에 SSM 명령을 전달한다.
-4. EC2는 해당 SHA로 저장소를 전환한 뒤 `server/scripts/deploy.sh <SHA>`를 실행한다. GitHub Actions는 SSM 최종 실행 결과까지 확인한다.
-5. 배포가 실패하면 Actions 로그와 SSM 표준 출력/오류를 확인한다. 배포 스크립트가 애플리케이션 롤백을 수행했는지, DB 마이그레이션 상태가 어떤지 별도로 확인한다.
+3. 모든 검증이 성공해야 별도 권한의 `publish-images` Job이 같은 커밋 SHA로 GHCR 이미지 3개를 한 번 게시한다. 이 Job은 CI workflow 완료 전에 끝나므로 Deploy workflow가 이미지 게시보다 먼저 시작되지 않는다.
+4. 이미지 게시를 포함한 CI workflow가 성공으로 끝나면 Deploy workflow가 시드니 EC2에 SSM 명령을 전달한다.
+5. EC2는 해당 SHA로 저장소를 전환한 뒤 `server/scripts/deploy.sh <SHA>`를 실행한다. GitHub Actions는 SSM 최종 실행 결과까지 확인한다.
+6. 배포가 실패하면 Actions 로그와 SSM 표준 출력/오류를 확인한다. 배포 스크립트가 애플리케이션 롤백을 수행했는지, DB 마이그레이션 상태가 어떤지 별도로 확인한다.
 
 긴급 수동 배포만 다음 명령을 사용한다.
 
@@ -73,7 +74,7 @@ docker volume ls
 bash server/scripts/deploy.sh <40자리-main-commit-sha>
 ```
 
-GitHub Actions Repository secrets에는 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_EC2_INSTANCE_ID`가 필요하다. AWS 리전은 `ap-southeast-2`이며, IAM 사용자는 지정 EC2 대상 SSM SendCommand와 명령 결과 조회 권한을 가져야 한다. EC2는 SSM 관리형 인스턴스로 온라인이어야 한다.
+GitHub Actions Repository secrets에는 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_EC2_INSTANCE_ID`가 필요하다. `AWS_EC2_INSTANCE_ID`는 `i-` 뒤에 8자리 또는 17자리 소문자 16진수가 오는 전체 EC2 Instance ID여야 한다. Name·IPv4·ARN을 입력하면 검증 단계에서 중단된다. AWS 리전은 `ap-southeast-2`이며, IAM 사용자는 지정 EC2 대상 SSM SendCommand와 명령 결과 조회 권한을 가져야 한다. EC2는 SSM 관리형 인스턴스로 온라인이어야 한다.
 
 최초 빈 DB 설치에만 `deploy.sh <SHA> --initialize-empty-db <DB명>`을 명시한다. DB 식별자·빈 스키마·이력/Backend 부재 확인을 통과해야 하며 초기화 실행에서 자동 baseline을 끈다. 성공 후에는 일반 배포를 사용하고, 실패한 부분 스키마는 자동 삭제/repair하지 않는다. [DB 관리](DATABASE.md)를 따른다.
 
