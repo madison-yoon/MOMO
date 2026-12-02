@@ -7,6 +7,7 @@ import {
 } from "../utils/favorites";
 import FavoriteStar from "../components/common/FavoriteStar";
 import { resolvePosterUrl } from "../utils/mediaUrl";
+import { restoreAuthSession } from "../api/AxiosApi";
 
 function FavoriteMovies() {
   const navigate = useNavigate();
@@ -14,14 +15,22 @@ function FavoriteMovies() {
 
   // 관심 영화는 로그인한 회원만 조회할 수 있다.
   useEffect(() => {
-    const updateFavorites = () => {
-      if (!getCurrentFavoriteUserId()) {
+    let active = true;
+
+    // Deep-link / 새로고침에서는 Layout보다 먼저 자식 페이지 effect가 실행될 수 있다.
+    // Redirect하기 전에 HttpOnly Refresh Cookie에서 메모리 Access Token을 복원한다.
+    const updateFavorites = async () => {
+      await restoreAuthSession();
+      if (!active) return;
+
+      const userId = getCurrentFavoriteUserId();
+      if (!userId) {
         setMovies([]);
         navigate("/login", { replace: true });
         return;
       }
 
-      setMovies(getFavoriteMovies());
+      setMovies(getFavoriteMovies(userId));
     };
 
     updateFavorites();
@@ -30,6 +39,7 @@ function FavoriteMovies() {
     window.addEventListener("momo-favorites-changed", updateFavorites);
 
     return () => {
+      active = false;
       window.removeEventListener("momo-auth-changed", updateFavorites);
       window.removeEventListener("momo-favorites-changed", updateFavorites);
     };
