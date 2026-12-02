@@ -304,7 +304,7 @@ jobs:
           test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$FRONTEND_CID")" = "150000000"
           test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$RAG_CID")" = "350000000"
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-Xmx128m'
-          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxMetaspaceSize=120m'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxMetaspaceSize=160m'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:ReservedCodeCacheSize=16m'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxDirectMemorySize=16m'
           test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$BACKEND_CID")" = "true"
