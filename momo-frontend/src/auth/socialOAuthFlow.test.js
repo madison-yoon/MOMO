@@ -11,7 +11,8 @@ function authorize(provider, state, purpose = "login") {
 test.each(Object.keys(bases))("%s 로그인은 기존 키를 보존하고 중복 교환을 공유한다", async provider => {
   const state = stateFor(); authorize(provider,state);
   expect(await prepareSocialLogin(provider)).toBe(bases[provider]+"?state="+state);
-  expect(sessionStorage.getItem(`momo-${provider}-login-state`)).toBe(state);
+  expect(sessionStorage.getItem(`momo-${provider}-login-state`)).toBe("LOGIN");
+  expect(sessionStorage.getItem(`momo-${provider}-login-state`)).not.toContain(state);
   const login = jest.spyOn(AxiosApi,"oauthLogin").mockResolvedValue({data:{}});
   const a=getSocialCallbackAttempt(provider,"code",state), b=getSocialCallbackAttempt(provider,"code",state);
   expect(a).toBe(b); await a.promise;
@@ -26,7 +27,7 @@ test.each(["naver","google"])("%s 탈퇴 state는 로그인과 격리되고 중�
   localStorage.setItem("username","member-a");storeLoginTokens("access","refresh");
   const loginState=stateFor();authorize(provider,loginState);await prepareSocialLogin(provider);
   const state=stateFor();authorize(provider,state,"delete");await prepareSocialDelete(provider,{agreed:true,confirmation:"MOMO 회원 탈퇴"});
-  expect(sessionStorage.getItem(socialStateKey(provider))).toBe(loginState);
+  expect(sessionStorage.getItem(socialStateKey(provider))).toBe("LOGIN");
   const login=jest.spyOn(AxiosApi,"oauthLogin");const deletion=jest.spyOn(AxiosApi,"socialDeleteComplete").mockResolvedValue({status:200});
   const a=getSocialCallbackAttempt(provider,"delete-code",state),b=getSocialCallbackAttempt(provider,"delete-code",state);
   expect(a.purpose).toBe("DELETE");expect(a).toBe(b);await a.promise;
