@@ -20,7 +20,14 @@ test.each([[429, /요청 한도/], [503, /외부 AI 서비스/]])("%s 오류를 
   AxiosApi.ragQuery.mockRejectedValue({ response: { status } }); render(<AiAssistant />); ask(); expect(await screen.findByRole("alert")).toHaveTextContent(message);
 });
 test("답변 보류와 ALL 기본 범위를 표시한다", async () => { AxiosApi.ragQuery.mockResolvedValue({ data: { abstained: true, answer: "근거 부족", sources: [], trace: ["abstain"] } }); render(<AiAssistant />); expect(screen.getByLabelText("검색 범위")).toHaveValue("ALL"); ask(); expect(await screen.findByRole("heading", { name: "답변 보류" })).toBeInTheDocument(); });
-test("로그인하지 않은 사용자는 질문 화면에 진입하지 않는다", () => { localStorage.clear(); getAccessToken.mockReturnValue(null); restoreAuthSession.mockResolvedValue(false); render(<AiAssistant />); expect(screen.getByText("로그인 화면")).toBeInTheDocument(); expect(AxiosApi.ragQuery).not.toHaveBeenCalled(); });
+test("로그인하지 않은 사용자는 질문 화면에 진입하지 않는다", async () => {
+  localStorage.clear();
+  getAccessToken.mockReturnValue(null);
+  restoreAuthSession.mockResolvedValue(false);
+  render(<AiAssistant />);
+  expect(await screen.findByText("로그인 화면")).toBeInTheDocument();
+  expect(AxiosApi.ragQuery).not.toHaveBeenCalled();
+});
 test("세션 변경 후에는 진행 중 응답을 표시하지 않는다", async () => { let resolve; AxiosApi.ragQuery.mockReturnValue(new Promise(done => { resolve = done; })); render(<AiAssistant />); ask(); await act(async () => { window.dispatchEvent(new Event("momo-auth-changed")); resolve({ data: { answer: "이전 사용자 답변" } }); }); expect(screen.queryByText("이전 사용자 답변")).not.toBeInTheDocument(); });
 test.each(["INDEXING", "READY", "FAILED"])("리뷰의 %s 상태를 표시하고 일반 회원에게 재색인을 숨긴다", async status => { render(<ReviewIndexStatus review={{ indexStatus: status, indexedAt: "2026-11-26T10:00:00" }} reviewId={7} onReindexed={jest.fn()} />); expect(screen.getByText(new RegExp(status))).toBeInTheDocument(); await act(async () => {}); expect(screen.queryByRole("button", { name: "AI 재색인" })).not.toBeInTheDocument(); });
 test("허용된 운영자만 개별 재색인을 실행하고 상세 데이터를 갱신한다", async () => { const refreshed = jest.fn(); AxiosApi.ragCapabilities.mockResolvedValue({ data: { canReindex: true } }); AxiosApi.ragReindex.mockResolvedValue({ data: { outcome: "READY" } }); render(<ReviewIndexStatus review={{ indexStatus: "FAILED" }} reviewId={7} onReindexed={refreshed} />); fireEvent.click(await screen.findByRole("button", { name: "AI 재색인" })); await act(async () => {}); expect(AxiosApi.ragReindex).toHaveBeenCalledWith(7, expect.any(AbortSignal)); expect(refreshed).toHaveBeenCalledTimes(1); });
