@@ -56,9 +56,9 @@ export const getAuthSessionMarker = () => {
 
 // 전체 페이지 이동 후에도 같은 로그인인지 확인한다. 토큰 재발급은 이 식별자를 변경하지 않는다.
 export const getAuthSessionIdentity = () => {
-  const username = localStorage.getItem("username");
-  if (!username || (!localStorage.getItem("accessToken") && !localStorage.getItem("refreshToken"))) return null;
-  return JSON.stringify([username, getAuthSessionMarker()]);
+  if (!localStorage.getItem("accessToken") && !localStorage.getItem("refreshToken")) return null;
+  // Use an opaque per-session marker rather than persisting a login identifier in browser storage.
+  return getAuthSessionMarker();
 };
 export const isAuthIdentityCurrent = identity => Boolean(identity) && getAuthSessionIdentity() === identity;
 
