@@ -2,6 +2,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import FavoriteStar from "./components/common/FavoriteStar";
 import { toggleFavoriteMovieOnServer } from "./utils/favorites";
+import { storeLoginTokens } from "./api/AxiosApi";
 
 jest.mock("./utils/favorites", () => {
   const actual = jest.requireActual("./utils/favorites");
@@ -17,8 +18,8 @@ beforeEach(() => {
 });
 
 test("로그인 회원은 서버 저장 성공 후 관심 영화 상태를 등록하고 해제한다", async () => {
-  localStorage.setItem("accessToken", "test-access-token");
-  localStorage.setItem("username", "test-member");
+  storeLoginTokens("test-access-token");
+  const sessionId = localStorage.getItem("momo-auth-session-id");
 
   const movie = {
     movieCode: "20261234",
@@ -47,8 +48,8 @@ test("로그인 회원은 서버 저장 성공 후 관심 영화 상태를 등�
     ).toBeInTheDocument();
   });
 
-  expect(toggleFavoriteMovieOnServer).toHaveBeenNthCalledWith(1, movie, "test-member");
-  expect(toggleFavoriteMovieOnServer).toHaveBeenNthCalledWith(2, movie, "test-member");
+  expect(toggleFavoriteMovieOnServer).toHaveBeenNthCalledWith(1, movie, sessionId);
+  expect(toggleFavoriteMovieOnServer).toHaveBeenNthCalledWith(2, movie, sessionId);
 });
 
 test("로그인하지 않은 회원에게 관심 영화 버튼을 노출하지 않는다", () => {
