@@ -2,7 +2,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import FavoriteStar from "./components/common/FavoriteStar";
 import { toggleFavoriteMovieOnServer } from "./utils/favorites";
-import { storeLoginTokens } from "./api/AxiosApi";
+import { storeLoginTokens, clearAuthSession } from "./api/AxiosApi";
 
 jest.mock("./utils/favorites", () => {
   const actual = jest.requireActual("./utils/favorites");
@@ -13,6 +13,7 @@ jest.mock("./utils/favorites", () => {
 });
 
 beforeEach(() => {
+  clearAuthSession();
   localStorage.clear();
   jest.clearAllMocks();
 });
