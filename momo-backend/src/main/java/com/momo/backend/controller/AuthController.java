@@ -39,7 +39,6 @@ import org.springframework.security.web.csrf.CsrfToken;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.CookieValue;
 import java.util.Map;
-import com.momo.backend.dto.auth.TokenRefreshRequest;
 import com.momo.backend.dto.auth.TokenRefreshResponse;
 
 @RestController
