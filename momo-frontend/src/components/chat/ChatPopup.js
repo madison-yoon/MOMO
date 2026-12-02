@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import AxiosApi from "../../api/AxiosApi";
+import AxiosApi, { getAccessToken } from "../../api/AxiosApi";
 import ProfileAvatar from "../ProfileAvatar";
 import {
   AvatarFallback,
@@ -323,7 +323,7 @@ export default function ChatPopup() {
         await AxiosApi.memberMe();
         if (!shouldConnectRef.current) return;
 
-        const accessToken = localStorage.getItem("accessToken");
+        const accessToken = getAccessToken();
         if (!accessToken) {
           stopForAuthenticationFailure(
             "로그인이 만료되었습니다. 다시 로그인해 주세요.",
@@ -494,7 +494,7 @@ export default function ChatPopup() {
         if (
           statusCode === 401 ||
           statusCode === 403 ||
-          !localStorage.getItem("accessToken")
+          !getAccessToken()
         ) {
           stopForAuthenticationFailure(
             "로그인이 만료되었습니다. 다시 로그인해 주세요.",
@@ -522,7 +522,7 @@ export default function ChatPopup() {
 
   useEffect(() => {
     const closeOnLogout = () => {
-      if (!localStorage.getItem("accessToken")) {
+      if (!getAccessToken()) {
         shouldConnectRef.current = false;
         if (reconnectTimerRef.current !== null) {
           window.clearTimeout(reconnectTimerRef.current);
