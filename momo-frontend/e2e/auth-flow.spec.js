@@ -1,7 +1,7 @@
 /* eslint-disable testing-library/prefer-screen-queries -- Playwright page queries are not Testing Library render queries. */
 const { test, expect } = require("@playwright/test");
 
-test("회원가입, 로그인, 로그아웃이 브라우저에서 이어진다", async ({ page }) => {
+test("회원가입, 로그인, 로그아웃이 브라우저에서 이어진다", async ({ page, context, request }) => {
   page.on("dialog", (dialog) => dialog.accept());
 
   const suffix = Date.now().toString(36).slice(-7);
@@ -38,29 +38,30 @@ test("회원가입, 로그인, 로그아웃이 브라우저에서 이어진다",
   await page.getByRole("button", { name: "로그인", exact: true }).click();
 
   await expect(page).toHaveURL("http://127.0.0.1:3000/");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("accessToken")))
-    .not.toBeNull();
+  const syncedResponse = await initialFavoritesSync;
+  const authorization = (await syncedResponse.request().allHeaders()).authorization;
+  expect(authorization).toMatch(/^Bearer S+$/);
+  expect(await page.evaluate(() => localStorage.getItem("accessToken"))).toBeNull();
+  const authCookie = (await context.cookies("http://127.0.0.1:8111"))
+    .find((cookie) => cookie.name === "momo_refresh");
+  expect(authCookie).toMatchObject({
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/api/auth/reissue",
+  });
   await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
-  await initialFavoritesSync;
 
   // 첫 로그인 동기화 후 서버에 관심 영화를 추가해 계정별 저장을 확인한다.
-  const favoriteStatus = await page.evaluate(async (movie) => {
-    const response = await fetch("http://127.0.0.1:8111/api/favorites", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${localStorage.getItem("accessToken")}`,
-      },
-      body: JSON.stringify(movie),
-    });
-    return response.status;
-  }, {
+  const favoriteResponse = await request.post("http://127.0.0.1:8111/api/favorites", {
+    headers: { Authorization: authorization },
+    data: {
     movieCode: "20261234",
     title: "관심 영화 E2E 테스트",
     releaseDate: "20261112",
     posterUrl: "",
+    },
   });
-  expect(favoriteStatus).toBe(201);
+  expect(favoriteResponse.status()).toBe(201);
 
   // 새로고침 후 서버의 관심 영화 목록이 화면에 복원되는지 확인한다.
   const refreshedFavoritesSync = page.waitForResponse((response) =>
@@ -85,8 +86,9 @@ test("회원가입, 로그인, 로그아웃이 브라우저에서 이어진다",
 
   await page.getByRole("button", { name: "로그아웃" }).click();
   await expect(page.getByRole("link", { name: "로그인" })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("accessToken")))
-    .toBeNull();
+  await expect.poll(async () => (await context.cookies("http://127.0.0.1:8111"))
+    .some((cookie) => cookie.name === "momo_refresh")).toBe(false);
+  await expect(page.evaluate(() => localStorage.getItem("accessToken"))).resolves.toBeNull();
   await expect(page.getByRole("button", { name: "로그아웃" })).toHaveCount(0);
 });
 
