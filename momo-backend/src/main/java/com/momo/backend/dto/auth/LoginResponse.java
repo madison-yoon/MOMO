@@ -1,7 +1,7 @@
 package com.momo.backend.dto.auth;
 
 import com.momo.backend.entity.User;
-import tools.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 public record LoginResponse(
         Long userId,
