@@ -11,7 +11,7 @@ import {
 jest.mock("../api/AxiosApi", () => ({
   __esModule: true,
   getAccessToken: jest.fn(() => null),
-  getAuthSessionMarker: () => localStorage.getItem("momo-auth-session-id") || "anonymous-session",
+  getAuthSessionMarker: () => globalThis.localStorage.getItem("momo-auth-session-id") || "anonymous-session",
   default: {
     favoriteMovies: jest.fn(),
     favoriteMovieAdd: jest.fn(),
