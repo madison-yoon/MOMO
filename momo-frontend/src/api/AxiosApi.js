@@ -7,11 +7,15 @@ const HM_DOMAIN = (process.env.REACT_APP_API_BASE_URL ?? "http://localhost:8111"
 // ========================================
 
 let authSessionVersion = 0;
+let accessToken = null;
+let activeSessionMarker = null;
 let refreshPromise = null;
 let isHandlingAuthExpired = false;
 
 export const getAuthSessionVersion = () => authSessionVersion;
 export const isAuthSessionCurrent = (version) => version === authSessionVersion;
+export const getAccessToken = () => accessToken;
+export const hasAccessToken = () => Boolean(accessToken);
 
 const sessionChangedError = () => {
   const error = new Error("인증 상태가 이미 변경되었습니다.");
@@ -37,7 +41,7 @@ const guardSessionAdapter = (config) => {
 // 인증이 필요 없는 API
 const isExcludedAuthRequest = (url = "") => {
   const path = new URL(url, HM_DOMAIN || window.location.origin).pathname;
-  return ["/api/auth/signup", "/api/auth/login", "/api/auth/reissue"].includes(path)
+  return ["/api/auth/signup", "/api/auth/login", "/api/auth/csrf", "/api/auth/reissue"].includes(path)
     || /^\/api\/auth\/(kakao|naver|google)(\/authorize)?$/.test(path)
     || /^\/api\/auth\/exists\/id\/[^/]+$/.test(path);
 };
@@ -55,11 +59,7 @@ export const getAuthSessionMarker = () => {
 };
 
 // 전체 페이지 이동 후에도 같은 로그인인지 확인한다. 토큰 재발급은 이 식별자를 변경하지 않는다.
-export const getAuthSessionIdentity = () => {
-  if (!localStorage.getItem("accessToken") && !localStorage.getItem("refreshToken")) return null;
-  // Use an opaque per-session marker rather than persisting a login identifier in browser storage.
-  return getAuthSessionMarker();
-};
+export const getAuthSessionIdentity = () => accessToken ? getAuthSessionMarker() : null;
 export const isAuthIdentityCurrent = identity => Boolean(identity) && getAuthSessionIdentity() === identity;
 
 // Authorization 헤더 설정
@@ -72,18 +72,21 @@ const setAuthorization = (config, accessToken) => {
 };
 
 // 로그인 성공 시 토큰 저장
-export const storeLoginTokens = (accessToken, refreshToken) => {
-  if (!accessToken || !refreshToken) {
-    throw new Error("로그인 토큰이 올바르지 않습니다.");
+export const storeLoginTokens = (newAccessToken) => {
+  if (typeof newAccessToken !== "string" || !newAccessToken.trim()) {
+    throw new Error("Access Token이 올바르지 않습니다.");
   }
 
   authSessionVersion += 1;
   refreshPromise = null;
   isHandlingAuthExpired = false;
+  accessToken = newAccessToken;
 
-  localStorage.setItem("momo-auth-session-id", newSessionMarker());
-  localStorage.setItem("accessToken", accessToken);
-  localStorage.setItem("refreshToken", refreshToken);
+  activeSessionMarker = newSessionMarker();
+  localStorage.setItem("momo-auth-session-id", activeSessionMarker);
+  // 이전 버전에서 저장한 토큰은 새 계약으로 이동한 뒤 즉시 제거한다.
+  localStorage.removeItem("accessToken");
+  localStorage.removeItem("refreshToken");
 
   window.dispatchEvent(new Event("momo-auth-changed"));
 };
@@ -94,7 +97,9 @@ export const clearAuthSession = (expectedSessionVersion = authSessionVersion) =>
   // 진행 중인 재발급 응답이 현재 세션을 덮어쓰지 못하도록 버전을 올린다.
   authSessionVersion += 1;
 
-  localStorage.setItem("momo-auth-session-id", newSessionMarker());
+  accessToken = null;
+  activeSessionMarker = newSessionMarker();
+  localStorage.setItem("momo-auth-session-id", activeSessionMarker);
   localStorage.removeItem("accessToken");
   localStorage.removeItem("refreshToken");
   localStorage.removeItem("username");
@@ -140,43 +145,33 @@ const reissueAccessToken = () => {
     return refreshPromise;
   }
 
-  const refreshToken = localStorage.getItem("refreshToken");
-
-  if (!refreshToken) {
-    const error = new Error("Refresh Token이 없습니다.");
-    error.code = "MOMO_REFRESH_TOKEN_MISSING";
-    return Promise.reject(error);
-  }
-
   const requestedSessionVersion = authSessionVersion;
   const requestedIdentity = getAuthSessionIdentity();
 
-  // finally에서 이전 Promise가 새 세션의 Promise를 지우지 않도록 참조를 비교한다.
+  // Refresh Token은 HttpOnly cookie로만 보내며 재발급 POST에는 CSRF 토큰이 필요하다.
   const currentPromise = axios
-    .post(`${HM_DOMAIN}/api/auth/reissue`, { refreshToken }, {
+    .get(`${HM_DOMAIN}/api/auth/csrf`, { withCredentials: true })
+    .then((csrfResponse) => axios.post(`${HM_DOMAIN}/api/auth/reissue`, {}, {
+      withCredentials: true,
+      headers: { "X-XSRF-TOKEN": csrfResponse.data?.token },
       _momoAuthSessionVersion: requestedSessionVersion,
       _momoAuthIdentity: requestedIdentity,
-    })
+    }))
     .then((response) => {
-      // 이전 세션에서 시작한 응답은 현재 로그인 토큰을 덮어쓸 수 없다.
-      if (authSessionVersion !== requestedSessionVersion || (requestedIdentity && !isAuthIdentityCurrent(requestedIdentity))) {
-        const error = new Error("인증 상태가 이미 변경되었습니다.");
-        error.code = "MOMO_AUTH_SESSION_CHANGED";
-        throw error;
+      if (authSessionVersion !== requestedSessionVersion
+          || (requestedIdentity && !isAuthIdentityCurrent(requestedIdentity))) {
+        throw sessionChangedError();
       }
 
       const newAccessToken = response.data?.accessToken;
-      const newRefreshToken = response.data?.refreshToken;
-
-      if (!newAccessToken || !newRefreshToken) {
-        const error = new Error("재발급 토큰 응답이 올바르지 않습니다.");
+      if (typeof newAccessToken !== "string" || !newAccessToken.trim()) {
+        const error = new Error("재발급 Access Token 응답이 올바르지 않습니다.");
         error.code = "MOMO_INVALID_REFRESH_RESPONSE";
         throw error;
       }
 
-      localStorage.setItem("accessToken", newAccessToken);
-      localStorage.setItem("refreshToken", newRefreshToken);
-
+      accessToken = newAccessToken;
+      activeSessionMarker = getAuthSessionMarker();
       return newAccessToken;
     })
     .finally(() => {
@@ -189,13 +184,29 @@ const reissueAccessToken = () => {
   return currentPromise;
 };
 
+// 최초 페이지 로드에서 HttpOnly Refresh Cookie로 메모리 Access Token을 복원한다.
+export const restoreAuthSession = async () => {
+  if (accessToken) return true;
+  try {
+    await reissueAccessToken();
+    return Boolean(accessToken);
+  } catch (error) {
+    if (error?.response?.status === 401 || error?.code === "MOMO_AUTH_SESSION_CHANGED") {
+      accessToken = null;
+      return false;
+    }
+    // 일시적인 네트워크·5xx 오류는 로그인 세션을 지우지 않는다.
+    return false;
+  }
+};
+
 // ========================================
 // Axios Request Interceptor
 // ========================================
 
 axios.interceptors.request.use(
   (config) => {
-    const accessToken = localStorage.getItem("accessToken");
+    const currentAccessToken = accessToken;
 
     const isMomoApi = config.url?.startsWith(`${HM_DOMAIN}/api/`);
 
@@ -210,8 +221,8 @@ axios.interceptors.request.use(
       throw sessionChangedError();
     }
 
-    if (isMomoApi && accessToken && !isPublicAuthRequest) {
-      setAuthorization(config, accessToken);
+    if (isMomoApi && currentAccessToken && !isPublicAuthRequest) {
+      setAuthorization(config, currentAccessToken);
 
       if (config._momoAuthSessionVersion === undefined) {
         config._momoAuthSessionVersion = authSessionVersion;
@@ -263,8 +274,7 @@ axios.interceptors.response.use(
       status !== 401 ||
       !originalRequest ||
       !requestUrl.startsWith(`${HM_DOMAIN}/api/`) ||
-      isExcludedAuthRequest(requestUrl) ||
-      !sentAuthorization
+      isExcludedAuthRequest(requestUrl)
     ) {
       return Promise.reject(error);
     }
@@ -280,7 +290,7 @@ axios.interceptors.response.use(
 
     originalRequest._retry = true;
 
-    const currentAccessToken = localStorage.getItem("accessToken");
+    const currentAccessToken = accessToken;
 
     // 다른 요청이 먼저 토큰을 재발급했다면 최신 토큰 사용
     if (
@@ -339,7 +349,7 @@ const oauthProvider = provider => {
 const ensureDeleteAuthentication = async () => {
   const version = getAuthSessionVersion();
   const identity = getAuthSessionIdentity();
-  if (!localStorage.getItem("accessToken")) await reissueAccessToken();
+  if (!accessToken) await reissueAccessToken();
   if (!isAuthSessionCurrent(version) || (identity && !isAuthIdentityCurrent(identity))) throw sessionChangedError();
   return { withCredentials: true, _momoAuthSessionVersion: version, _momoAuthIdentity: identity };
 };
