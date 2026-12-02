@@ -1,6 +1,7 @@
 package com.momo.backend.service;
 
 import com.momo.backend.entity.Review;
+import com.momo.backend.dto.review.ReviewReactionSummaryResponse;
 import com.momo.backend.entity.User;
 import com.momo.backend.repository.ReviewReactionRepository;
 import com.momo.backend.repository.ReviewRepository;
@@ -47,14 +48,14 @@ class ReviewReactionServiceTest {
 
         when(summary.getLikeCount()).thenReturn(4L);
         when(summary.getDislikeCount()).thenReturn(1L);
-        when(reactionRepository.findResponseSummaryByReviewId(11L)).thenReturn(summary);
+        when(reactionRepository.findResponseSummaryByReviewId(11L, null)).thenReturn(summary);
 
         ReviewReactionService service = new ReviewReactionService(
                 reactionRepository, reviewRepository, userRepository);
 
         assertArrayEquals(new long[]{4L, 1L}, service.getReactionCounts(11L));
         verify(reviewRepository, never()).existsById(anyLong());
-        verify(reactionRepository).findResponseSummaryByReviewId(11L);
+        verify(reactionRepository).findResponseSummaryByReviewId(11L, null);
     }
 
     @Test
@@ -62,7 +63,7 @@ class ReviewReactionServiceTest {
         ReviewReactionRepository reactionRepository = mock(ReviewReactionRepository.class);
         ReviewRepository reviewRepository = mock(ReviewRepository.class);
         UserRepository userRepository = mock(UserRepository.class);
-        when(reactionRepository.findResponseSummaryByReviewId(11L)).thenReturn(null);
+        when(reactionRepository.findResponseSummaryByReviewId(11L, null)).thenReturn(null);
 
         ReviewReactionService service = new ReviewReactionService(
                 reactionRepository, reviewRepository, userRepository);
@@ -70,6 +71,54 @@ class ReviewReactionServiceTest {
         assertThrows(com.momo.backend.exception.CustomException.class,
                 () -> service.getReactionCounts(11L));
         verify(reviewRepository, never()).existsById(anyLong());
+    }
+
+    @Test
+    void returnsCountsAndTheAuthenticatedViewersReactionFromOneSummaryQuery() {
+        ReviewReactionRepository reactionRepository = mock(ReviewReactionRepository.class);
+        ReviewRepository reviewRepository = mock(ReviewRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        ReviewReactionRepository.ReviewResponseSummary summary =
+                mock(ReviewReactionRepository.ReviewResponseSummary.class);
+
+        when(summary.getLikeCount()).thenReturn(4L);
+        when(summary.getDislikeCount()).thenReturn(1L);
+        when(summary.getMyReaction()).thenReturn(1);
+        when(reactionRepository.findResponseSummaryByReviewId(11L, 7L)).thenReturn(summary);
+
+        ReviewReactionService service = new ReviewReactionService(
+                reactionRepository, reviewRepository, userRepository);
+
+        ReviewReactionSummaryResponse response = service.getReactionSummary(11L, 7L);
+
+        org.junit.jupiter.api.Assertions.assertEquals(11L, response.reviewId());
+        org.junit.jupiter.api.Assertions.assertEquals(4L, response.likeCount());
+        org.junit.jupiter.api.Assertions.assertEquals(1L, response.dislikeCount());
+        org.junit.jupiter.api.Assertions.assertEquals(Boolean.TRUE, response.myReaction());
+        verify(reactionRepository).findResponseSummaryByReviewId(11L, 7L);
+        verifyNoMoreInteractions(reactionRepository);
+    }
+
+    @Test
+    void returnsNullViewerReactionForAnonymousSummary() {
+        ReviewReactionRepository reactionRepository = mock(ReviewReactionRepository.class);
+        ReviewRepository reviewRepository = mock(ReviewRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        ReviewReactionRepository.ReviewResponseSummary summary =
+                mock(ReviewReactionRepository.ReviewResponseSummary.class);
+
+        when(summary.getLikeCount()).thenReturn(0L);
+        when(summary.getDislikeCount()).thenReturn(0L);
+        when(summary.getMyReaction()).thenReturn(null);
+        when(reactionRepository.findResponseSummaryByReviewId(11L, null)).thenReturn(summary);
+
+        ReviewReactionService service = new ReviewReactionService(
+                reactionRepository, reviewRepository, userRepository);
+
+        ReviewReactionSummaryResponse response = service.getReactionSummary(11L, null);
+
+        org.junit.jupiter.api.Assertions.assertNull(response.myReaction());
+        verify(reactionRepository).findResponseSummaryByReviewId(11L, null);
     }
 
     @Test
