@@ -3,7 +3,7 @@ name: momo
 services:
   rag:
     profiles: ["rag"]
-    image: ${MOMO_RAG_IMAGE:-ghcr.io/madison-yoon/momo-rag:release}
+    image: ${MOMO_RAG_IMAGE:?Set MOMO_RAG_IMAGE to an immutable GHCR image}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -85,7 +85,7 @@ services:
       - momo-data
 
   backend:
-    image: ${MOMO_BACKEND_IMAGE:-ghcr.io/madison-yoon/momo-backend:release}
+    image: ${MOMO_BACKEND_IMAGE:?Set MOMO_BACKEND_IMAGE to an immutable GHCR image}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -169,7 +169,7 @@ services:
       - momo-data
 
   frontend:
-    image: ${MOMO_FRONTEND_IMAGE:-ghcr.io/madison-yoon/momo-frontend:release}
+    image: ${MOMO_FRONTEND_IMAGE:?Set MOMO_FRONTEND_IMAGE to an immutable GHCR image}
     restart: unless-stopped
     logging:
       driver: json-file
