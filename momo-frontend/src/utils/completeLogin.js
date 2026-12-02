@@ -12,8 +12,6 @@ export const completeLogin = (data, fallbackLoginId = "") => {
     throw error;
   }
   const nickname = data.nickname || "회원";
-  localStorage.setItem("username", loginId);
-  localStorage.setItem("nickname", nickname);
   sessionStorage.removeItem(KAKAO_STATE_KEY);
   sessionStorage.removeItem("momo-naver-login-state");
   sessionStorage.removeItem("momo-google-login-state");
