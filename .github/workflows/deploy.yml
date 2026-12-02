@@ -30,8 +30,20 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$EC2_INSTANCE_ID" =~ ^i-[0-9a-f]+$ ]]
+          if [[ ! "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Invalid deployment commit::CI did not provide a valid 40-character commit SHA."
+            exit 1
+          fi
+
+          if [[ -z "${EC2_INSTANCE_ID:-}" ]]; then
+            echo "::error title=Missing EC2 target::Set the repository secret AWS_EC2_INSTANCE_ID to the Sydney EC2 instance ID."
+            exit 1
+          fi
+
+          if [[ ! "$EC2_INSTANCE_ID" =~ ^i-([0-9a-f]{8}|[0-9a-f]{17})$ ]]; then
+            echo "::error title=Invalid EC2 target::AWS_EC2_INSTANCE_ID must be the full EC2 instance ID (i- followed by 8 or 17 lowercase hexadecimal characters), not a name, IP address, ARN, or URL."
+            exit 1
+          fi
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
