@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import SafeImage from "./SafeImage";
-import AxiosApi from "../../api/AxiosApi";
+import AxiosApi, { getAccessToken, restoreAuthSession } from "../../api/AxiosApi";
 import { getFavoriteMovies } from "../../utils/favorites";
 import { resolvePosterUrl } from "../../utils/mediaUrl";
 import { getPosterPollDelay } from "../../utils/posterPolling";
@@ -89,9 +89,10 @@ export default function TodayRecommend() {
     };
     const load = async () => {
       try {
+        const authenticated = await restoreAuthSession();
         const favorites = getFavoriteMovies();
         let liked = [];
-        if (localStorage.getItem("accessToken")) {
+        if (authenticated && getAccessToken()) {
           try {
             const response = await AxiosApi.myLikedMovies(controller.signal);
             liked = Array.isArray(response.data) ? response.data : [];

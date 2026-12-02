@@ -2,7 +2,6 @@ name: MOMO Build and Test
 
 permissions:
   contents: read
-  packages: write
 
 on:
   pull_request:
@@ -121,12 +120,14 @@ jobs:
           sed -i 's/^SERVICE_TOKEN=.*/SERVICE_TOKEN=ci-service-token/' .env
           sed -i 's/^FIREBASE_CREDENTIALS_HOST_PATH=.*/FIREBASE_CREDENTIALS_HOST_PATH=\/tmp\/firebase-ci.json/' .env
           sed -i 's/^WEB_PORT=.*/WEB_PORT=18080/' .env
+          sed -i 's#^MOMO_PUBLIC_URL=.*#MOMO_PUBLIC_URL=http://127.0.0.1:18080#' .env
           sed -i 's#^MOMO_CORS_ALLOWED_ORIGINS=.*#MOMO_CORS_ALLOWED_ORIGINS=http://127.0.0.1:18080#' .env
           printf '{}' > /tmp/firebase-ci.json
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml config --quiet
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.validation.yml config --quiet
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml config --quiet
+          bash server/scripts/test-deploy-helpers.sh
           bash -n server/scripts/*.sh
           sh -n server/scripts/mysql-healthcheck.sh
           sh -n server/scripts/mysql-baseline-check.sh
@@ -197,22 +198,35 @@ jobs:
             -H "Authorization: Bearer $JWT_TOKEN" -o /tmp/rag-capabilities.json
           jq -e '.canReindex == false' /tmp/rag-capabilities.json
 
-      - name: Verify Nginx WebSocket upgrade
+      - name: Verify Nginx WebSocket upgrade and reject foreign origins
         run: |
           set +e
-          HEADERS="$(curl --http1.1 --max-time 2 --silent --show-error --dump-header - --output /dev/null \
+          ALLOWED_HEADERS="$(curl --http1.1 --max-time 2 --silent --show-error --dump-header - --output /dev/null \
             -H 'Connection: Upgrade' \
             -H 'Upgrade: websocket' \
             -H 'Sec-WebSocket-Version: 13' \
             -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
             -H 'Origin: http://127.0.0.1:18080' \
             http://127.0.0.1:18080/ws/chat 2>&1)"
-          STATUS=$?
+          ALLOWED_STATUS=$?
+          DENIED_HEADERS="$(curl --http1.1 --silent --show-error --dump-header - --output /dev/null \
+            -H 'Connection: Upgrade' \
+            -H 'Upgrade: websocket' \
+            -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+            -H 'Origin: https://untrusted.example' \
+            http://127.0.0.1:18080/ws/chat 2>&1)"
+          DENIED_STATUS=$?
           set -e
-          printf '%s\n' "$HEADERS"
-          printf '%s' "$HEADERS" | grep -Eqi '^HTTP/1[.][01] 101([[:space:]]|$)'
+
+          printf '%s\n' "$ALLOWED_HEADERS"
+          printf '%s' "$ALLOWED_HEADERS" | grep -Eqi '^HTTP/1[.][01] 101([[:space:]]|$)'
           # curl exits on the expected open upgraded socket after max-time.
-          test "$STATUS" -eq 0 -o "$STATUS" -eq 28
+          test "$ALLOWED_STATUS" -eq 0 -o "$ALLOWED_STATUS" -eq 28
+
+          printf '%s\n' "$DENIED_HEADERS"
+          printf '%s' "$DENIED_HEADERS" | grep -Eqi '^HTTP/1[.][01] 403([[:space:]]|$)'
+          test "$DENIED_STATUS" -eq 0
 
       - name: Verify named-volume persistence and database survival after recreation
         run: |
@@ -291,7 +305,7 @@ jobs:
           test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$FRONTEND_CID")" = "150000000"
           test "$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$RAG_CID")" = "350000000"
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-Xmx128m'
-          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxMetaspaceSize=120m'
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxMetaspaceSize=160m'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:ReservedCodeCacheSize=16m'
           docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID" | grep -F -- '-XX:MaxDirectMemorySize=16m'
           test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$BACKEND_CID")" = "true"
@@ -399,8 +413,23 @@ jobs:
         if: always()
         run: docker compose -p momo-micro --profile rag --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml down -v --remove-orphans
 
+  publish-images:
+    name: Publish verified images to GHCR
+    needs: [docker-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
       - name: Log in to GitHub Container Registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -411,21 +440,36 @@ jobs:
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./momo-backend
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          tags: ghcr.io/madison-yoon/momo-backend:${{ github.sha }}
+          push: true
+          tags: |
+            ghcr.io/madison-yoon/momo-backend:${{ github.sha }}
+            ghcr.io/madison-yoon/momo-backend:release
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Build and publish frontend image
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./momo-frontend
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          tags: ghcr.io/madison-yoon/momo-frontend:${{ github.sha }}
+          push: true
           build-args: |
             REACT_APP_API_BASE_URL=
+          tags: |
+            ghcr.io/madison-yoon/momo-frontend:${{ github.sha }}
+            ghcr.io/madison-yoon/momo-frontend:release
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Build and publish RAG image
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./MOMO-RAG
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          tags: ghcr.io/madison-yoon/momo-rag:${{ github.sha }}
+          push: true
+          tags: |
+            ghcr.io/madison-yoon/momo-rag:${{ github.sha }}
+            ghcr.io/madison-yoon/momo-rag:release
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}

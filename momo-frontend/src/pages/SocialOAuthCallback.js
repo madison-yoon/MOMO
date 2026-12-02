@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import ArchiveAuthFrame from "../components/redesign/ArchiveAuthFrame";
-import { getSocialCallbackAttempt, clearSocialCallbackState, socialProviderName } from "../auth/socialOAuthFlow";
-import { isAuthSessionCurrent, isAuthIdentityCurrent, clearAuthSession, getAuthSessionMarker } from "../api/AxiosApi";
+import { getSocialCallbackAttempt, getSocialCallbackPurpose, clearSocialCallbackState, socialProviderName } from "../auth/socialOAuthFlow";
+import { isAuthSessionCurrent, isAuthIdentityCurrent, clearAuthSession, getAuthSessionMarker, restoreAuthSession } from "../api/AxiosApi";
 import { completeLogin } from "../utils/completeLogin";
 
 // 세 공급자의 콜백을 공유하되 탈퇴 응답에는 로그인 완료 처리를 절대 적용하지 않는다.
@@ -17,32 +17,42 @@ export default function SocialOAuthCallback({ provider }) {
 
   useEffect(() => {
     let active = true;
-    // 일회용 코드가 주소창과 참조 URL에 남지 않도록 즉시 제거한다.
+    // 일회용 코드를 주소창과 참조 URL에서 즉시 제거한다.
     window.history.replaceState(window.history.state, "", window.location.pathname);
-    if (providerError) {
-      clearSocialCallbackState(provider, state);
-      setMessage(providerError === "access_denied" ? `${name} 인증이 취소되었습니다.` : `${name} 인증을 완료하지 못했습니다. 다시 시도해 주세요.`);
-      return () => { active = false; };
-    }
-    try {
-      const attempt = getSocialCallbackAttempt(provider, code, state);
-      attempt.promise.then(({ data }) => {
-        if (!active || attempt.completed) return;
-        if (!isAuthSessionCurrent(attempt.sessionVersion) || getAuthSessionMarker() !== attempt.sessionMarker || (attempt.purpose === "DELETE" && !isAuthIdentityCurrent(attempt.identity)))
-          throw new Error("인증 상태가 변경되었습니다. 다시 시작해 주세요.");
-        if (attempt.purpose === "DELETE") {
-          if (!clearAuthSession(attempt.sessionVersion)) return;
-          window.alert("회원 탈퇴가 완료되었습니다.");
-        } else completeLogin(data);
-        attempt.completed = true;
-        clearSocialCallbackState(provider, state);
-        navigate(attempt.purpose === "DELETE" ? "/login" : "/", { replace: true });
-      }).catch(error => {
-        if (!active) return;
-        clearSocialCallbackState(provider, state);
-        setMessage(error?.response?.data?.message || error?.message || `${name} 인증을 완료하지 못했습니다. 다시 시작해 주세요.`);
-      });
-    } catch (error) { setMessage(error.message); }
+
+    const run = async () => {
+      if (providerError) {
+        clearSocialCallbackState(provider);
+        setMessage(providerError === "access_denied" ? `${name} 인증이 취소되었습니다.` : `${name} 인증을 완료하지 못했습니다. 다시 시도해 주세요.`);
+        return;
+      }
+
+      // 로그인 콜백은 기존 세션 복원이 필요 없다. 탈퇴 콜백에만 쿠키 기반 복원을 적용한다.
+      if (getSocialCallbackPurpose(provider) === "DELETE") await restoreAuthSession();
+      if (!active) return;
+
+      try {
+        const attempt = getSocialCallbackAttempt(provider, code, state);
+        attempt.promise.then(({ data }) => {
+          if (!active || attempt.completed) return;
+          if (!isAuthSessionCurrent(attempt.sessionVersion) || getAuthSessionMarker() !== attempt.sessionMarker || (attempt.purpose === "DELETE" && !isAuthIdentityCurrent(attempt.identity)))
+            throw new Error("인증 상태가 변경되었습니다. 다시 시작해 주세요.");
+          if (attempt.purpose === "DELETE") {
+            if (!clearAuthSession(attempt.sessionVersion)) return;
+            window.alert("회원 탈퇴가 완료되었습니다.");
+          } else completeLogin(data);
+          attempt.completed = true;
+          clearSocialCallbackState(provider);
+          navigate(attempt.purpose === "DELETE" ? "/login" : "/", { replace: true });
+        }).catch(error => {
+          if (!active) return;
+          clearSocialCallbackState(provider);
+          setMessage(error?.response?.data?.message || error?.message || `${name} 인증을 완료하지 못했습니다. 다시 시작해 주세요.`);
+        });
+      } catch (error) { setMessage(error.message); }
+    };
+
+    run();
     return () => { active = false; };
   }, [code, state, providerError, navigate, provider, name]);
 

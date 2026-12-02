@@ -26,13 +26,13 @@ import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import Layout from "./Layout";
 import ProfileDelete from "./ProfileDelete";
-import AxiosApi, { storeLoginTokens } from "../api/AxiosApi";
+import AxiosApi, { storeLoginTokens, getAccessToken } from "../api/AxiosApi";
 
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 beforeEach(() => {
   jest.clearAllMocks(); localStorage.clear();
   localStorage.setItem("nickname", "A-name");
-  storeLoginTokens("A-access", "A-refresh");
+  storeLoginTokens("A-access");
   AxiosApi.memberMe.mockImplementation(() => Promise.resolve({ data: { nickname: localStorage.getItem("nickname") || "A-name" } }));
   jest.spyOn(window, "alert").mockImplementation(() => {});
   jest.spyOn(window, "confirm").mockReturnValue(true);
@@ -62,7 +62,7 @@ describe.each(["logout", "delete"])("%s session isolation", action => {
     await act(async () => {
       localStorage.setItem("nickname", "B-name");
       localStorage.setItem("username", "B-member");
-      storeLoginTokens("B-access", "B-refresh");
+      storeLoginTokens("B-access");
       await Promise.resolve();
     });
     await act(async () => {
@@ -70,8 +70,9 @@ describe.each(["logout", "delete"])("%s session isolation", action => {
       else pending.reject({ response: { status: 500 } });
       await Promise.resolve();
     });
-    expect(localStorage.getItem("accessToken")).toBe("B-access");
-    expect(localStorage.getItem("refreshToken")).toBe("B-refresh");
+    expect(getAccessToken()).toBe("B-access");
+    expect(localStorage.getItem("accessToken")).toBeNull();
+    expect(localStorage.getItem("refreshToken")).toBeNull();
     expect(localStorage.getItem("nickname")).toBe("B-name");
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(window.alert).not.toHaveBeenCalled();
@@ -98,7 +99,7 @@ describe.each(["logout", "delete"])("%s session isolation", action => {
       pending.reject({ response: { status: 500 }, config: { headers: { Authorization: "sensitive-test-token" }, data: "sensitive-test-password" } });
       await Promise.resolve();
     });
-    expect(localStorage.getItem("accessToken")).toBe("A-access");
+    expect(getAccessToken()).toBe("A-access");
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(window.alert).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(errorLog.mock.calls)).not.toContain("sensitive-test-token");

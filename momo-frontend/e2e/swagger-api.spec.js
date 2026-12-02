@@ -68,7 +68,7 @@ test("Swagger UI Try it out과 인증·리뷰·댓글·반응·관심 영화 API
   const movieCode = `M${suffix.slice(0, 7)}`.toUpperCase();
 
   let accessToken = null;
-  let refreshToken = null;
+  
   let accountDeleted = false;
   let reviewId = null;
 
@@ -88,9 +88,18 @@ test("Swagger UI Try it out과 인증·리뷰·댓글·반응·관심 영화 API
 
     const loginData = await login.json();
     accessToken = loginData.accessToken;
-    refreshToken = loginData.refreshToken;
     expect(accessToken).toBeTruthy();
-    expect(refreshToken).toBeTruthy();
+    expect(loginData).not.toHaveProperty("refreshToken");
+
+    const authCookie = (await request.storageState()).cookies.find(
+      (cookie) => cookie.name === "momo_refresh",
+    );
+    expect(authCookie).toMatchObject({
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/api/auth/reissue",
+    });
+    
 
     const headers = authHeaders(accessToken);
 
@@ -322,10 +331,19 @@ test("Swagger UI Try it out과 인증·리뷰·댓글·반응·관심 영화 API
     const deletedMember = await request.get(`${API}/api/auth/me`, { headers });
     expect(deletedMember.status()).toBe(401);
 
+    const csrfResponse = await request.get(`${API}/api/auth/csrf`);
+    expect(csrfResponse.status()).toBe(200);
+    const csrfToken = (await csrfResponse.json()).token;
+    expect(csrfToken).toBeTruthy();
+
     const revokedRefreshToken = await request.post(`${API}/api/auth/reissue`, {
-      data: { refreshToken },
+      headers: { "X-XSRF-TOKEN": csrfToken },
     });
     expect(revokedRefreshToken.status()).toBe(401);
+    const remainingRefreshCookie = (await request.storageState()).cookies.find(
+      (cookie) => cookie.name === "momo_refresh",
+    );
+    expect(remainingRefreshCookie).toBeUndefined();
   } finally {
     // 중간 단계가 실패해도 일회성 테스트 회원과 하위 데이터는 탈퇴 API로 정리한다.
     if (accessToken && !accountDeleted) {

@@ -12,6 +12,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.beans.factory.annotation.Value;
+import com.momo.backend.security.AuthTokenCookie;
 
 /** 세 공급자의 기존 로그인 주소를 유지하면서 LOGIN·DELETE의 쿠키·state·완료 책임을 분리한다. */
 @RestController
@@ -23,6 +25,9 @@ public class OAuthController {
     private final SocialOAuthService social;
     private final SocialLoginService logins;
     private final AccountDeletionService deletions;
+
+    @Value("${jwt.refresh-exp-ms:604800000}")
+    private long refreshTokenTtlMillis;
 
     /** 기존 공개 로그인 계약을 유지하고 서버에서 LOGIN 목적을 고정한다. */
     @GetMapping("/authorize")
@@ -36,8 +41,12 @@ public class OAuthController {
         var type = type(provider);
         var context = states.consume(type, body.state(), cookieValue(provider, OAuthPurpose.LOGIN, request));
         var identity = type == AuthProvider.KAKAO ? kakao.authenticate(body.code()) : social.authenticate(type, body.code(), context);
-        return noStore().header(HttpHeaders.SET_COOKIE, cookie(provider, OAuthPurpose.LOGIN, "", 0, request).toString())
-                .body(logins.login(type, identity));
+        LoginResponse response = logins.login(type, identity);
+        return noStore()
+                .header(HttpHeaders.SET_COOKIE, cookie(provider, OAuthPurpose.LOGIN, "", 0, request).toString())
+                .header(HttpHeaders.SET_COOKIE, AuthTokenCookie.issue(response.refreshToken(), request.isSecure(),
+                        refreshTokenTtlMillis).toString())
+                .body(response);
     }
 
     /** 인증된 회원과 명시적 동의를 확인한 후 탈퇴 목적을 발급한다. */
@@ -63,7 +72,9 @@ public class OAuthController {
         }
         deletions.complete(userId, type, context, body);
         SecurityContextHolder.clearContext();
-        return noStore().header(HttpHeaders.SET_COOKIE, cookie(provider, OAuthPurpose.DELETE, "", 0, request).toString())
+        return noStore()
+                .header(HttpHeaders.SET_COOKIE, cookie(provider, OAuthPurpose.DELETE, "", 0, request).toString())
+                .header(HttpHeaders.SET_COOKIE, AuthTokenCookie.clear(request.isSecure()).toString())
                 .body("회원 탈퇴가 완료되었습니다.");
     }
 

@@ -4,10 +4,10 @@ const mockNavigate=jest.fn();
 jest.mock("react-router-dom",()=>({useNavigate:()=>mockNavigate}));
 import React from "react";
 import {render,screen,fireEvent,waitFor} from "@testing-library/react";
-import AxiosApi,{storeLoginTokens} from "../api/AxiosApi";
+import AxiosApi,{storeLoginTokens,getAccessToken} from "../api/AxiosApi";
 import ProfileEdit from "./ProfileEdit";
 import ProfileDelete from "./ProfileDelete";
-beforeEach(()=>{jest.restoreAllMocks();jest.clearAllMocks();localStorage.clear();sessionStorage.clear();localStorage.setItem("username","member");storeLoginTokens("access","refresh");jest.spyOn(window,"alert").mockImplementation(()=>{});jest.spyOn(window,"confirm").mockReturnValue(true);});
+beforeEach(()=>{jest.restoreAllMocks();jest.clearAllMocks();localStorage.clear();sessionStorage.clear();storeLoginTokens("access");jest.spyOn(window,"alert").mockImplementation(()=>{});jest.spyOn(window,"confirm").mockReturnValue(true);});
 test.each(["KAKAO","NAVER","GOOGLE"])("%s 이메일 없는 소셜 회원은 비밀번호 없이 닉네임만 수정한다",async provider=>{
  jest.spyOn(AxiosApi,"memberMe").mockResolvedValue({data:{userId:1,loginId:"member",nickname:"원래이름",email:null,provider}});
  const update=jest.spyOn(AxiosApi,"memberUpdate").mockResolvedValue({data:{}});render(<ProfileEdit/>);
@@ -28,7 +28,7 @@ test("Unlink 성공 후 DB 삭제 실패 응답은 세션을 보존하고 실패
  jest.spyOn(AxiosApi,"memberMe").mockResolvedValue({data:{provider:"KAKAO"}});
  jest.spyOn(AxiosApi,"socialMemberDelete").mockRejectedValue({response:{status:503,data:{message:"연결 해제 후 회원 삭제를 완료하지 못했습니다."}}});jest.spyOn(console,"error").mockImplementation(()=>{});
  render(<ProfileDelete/>);fireEvent.change(await screen.findByLabelText("탈퇴 확인 문구"),{target:{value:"MOMO 회원 탈퇴"}});fireEvent.click(screen.getByRole("checkbox"));fireEvent.click(screen.getByRole("button",{name:"회원 탈퇴",exact:true}));
- await waitFor(()=>expect(window.alert).toHaveBeenCalledWith("연결 해제 후 회원 삭제를 완료하지 못했습니다."));expect(localStorage.getItem("accessToken")).toBe("access");expect(mockNavigate).not.toHaveBeenCalled();
+ await waitFor(()=>expect(window.alert).toHaveBeenCalledWith("연결 해제 후 회원 삭제를 완료하지 못했습니다."));expect(getAccessToken()).toBe("access");expect(mockNavigate).not.toHaveBeenCalled();
 });
 
 test.each(["naver","google"])("%s 탈퇴는 새 인가로 이동하고 로그인 JWT와 회원 삭제는 아직 변경하지 않는다",async provider=>{
@@ -49,8 +49,8 @@ test.each(["naver","google"])("%s 탈퇴는 새 인가로 이동하고 로그인
   fireEvent.change(confirmation,{target:{value:"MOMO 회원 탈퇴"}});
   expect(button).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox"));fireEvent.click(button);
-  await waitFor(()=>expect(window.location.assign).toHaveBeenCalledWith(base+"?state="+state));expect(authorize).toHaveBeenCalledWith(provider,{agreed:true,confirmation:"MOMO 회원 탈퇴"});expect(deletion).not.toHaveBeenCalled();expect(localStorage.getItem("accessToken")).toBe("access");
-  const stored=JSON.parse(sessionStorage.getItem(`momo-${provider}-delete-state`));expect(stored.state).toBe(state);expect(stored.identity).toContain("member");expect(JSON.stringify(stored)).not.toContain("refresh");
+  await waitFor(()=>expect(window.location.assign).toHaveBeenCalledWith(base+"?state="+state));expect(authorize).toHaveBeenCalledWith(provider,{agreed:true,confirmation:"MOMO 회원 탈퇴"});expect(deletion).not.toHaveBeenCalled();expect(getAccessToken()).toBe("access");
+  const stored=JSON.parse(sessionStorage.getItem(`momo-${provider}-delete-state`));expect(stored.state).toBeUndefined();expect(stored.identity).toMatch(/^[a-f0-9]{32}$/);expect(JSON.stringify(stored)).not.toContain(state);expect(JSON.stringify(stored)).not.toContain("refresh");
  }finally{window.location=oldLocation;}
 });
 test("일반 회원은 이메일 형식 검사와 기존 이메일·비밀번호 요청 필드를 유지한다",async()=>{

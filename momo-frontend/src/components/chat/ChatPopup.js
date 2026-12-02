@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import AxiosApi from "../../api/AxiosApi";
+import AxiosApi, { getAccessToken, restoreAuthSession } from "../../api/AxiosApi";
 import ProfileAvatar from "../ProfileAvatar";
 import {
   AvatarFallback,
@@ -319,17 +319,18 @@ export default function ChatPopup() {
       connectingRef.current = true;
       setStatus(isReconnect ? "reconnecting" : "connecting");
       try {
-        // 매 연결 전에 기존 HTTP 인증 경로를 통해 만료된 Access Token의 재발급을 허용한다.
-        await AxiosApi.memberMe();
+        // 페이지 새로고침 후 메모리 Access Token을 HttpOnly Refresh Cookie로 먼저 복원한다.
+        const restored = await restoreAuthSession();
         if (!shouldConnectRef.current) return;
-
-        const accessToken = localStorage.getItem("accessToken");
-        if (!accessToken) {
-          stopForAuthenticationFailure(
-            "로그인이 만료되었습니다. 다시 로그인해 주세요.",
-          );
+        const accessToken = getAccessToken();
+        if (!restored && !accessToken) {
+          stopForAuthenticationFailure("로그인이 만료되었습니다. 다시 로그인해 주세요.");
           return;
         }
+
+        // 현재 Access Token을 실제 API에서 검증한 뒤 WebSocket 연결을 시작한다.
+        await AxiosApi.memberMe();
+        if (!shouldConnectRef.current) return;
 
         const socket = new WebSocket(`${WS_BASE_URL}/ws/chat`);
         socketRef.current = socket;
@@ -494,7 +495,7 @@ export default function ChatPopup() {
         if (
           statusCode === 401 ||
           statusCode === 403 ||
-          !localStorage.getItem("accessToken")
+          !getAccessToken()
         ) {
           stopForAuthenticationFailure(
             "로그인이 만료되었습니다. 다시 로그인해 주세요.",
@@ -522,7 +523,7 @@ export default function ChatPopup() {
 
   useEffect(() => {
     const closeOnLogout = () => {
-      if (!localStorage.getItem("accessToken")) {
+      if (!getAccessToken()) {
         shouldConnectRef.current = false;
         if (reconnectTimerRef.current !== null) {
           window.clearTimeout(reconnectTimerRef.current);

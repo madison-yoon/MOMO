@@ -1,4 +1,4 @@
-import AxiosApi from "../api/AxiosApi";
+import AxiosApi, { getAccessToken } from "../api/AxiosApi";
 import {
   getCurrentFavoriteUserId,
   getFavoriteMovies,
@@ -10,6 +10,8 @@ import {
 
 jest.mock("../api/AxiosApi", () => ({
   __esModule: true,
+  getAccessToken: jest.fn(() => null),
+  getAuthSessionMarker: () => globalThis.localStorage.getItem("momo-auth-session-id") || "anonymous-session",
   default: {
     favoriteMovies: jest.fn(),
     favoriteMovieAdd: jest.fn(),
@@ -19,6 +21,7 @@ jest.mock("../api/AxiosApi", () => ({
 
 beforeEach(() => {
   localStorage.clear();
+  getAccessToken.mockReturnValue(null);
   jest.clearAllMocks();
 });
 
@@ -43,16 +46,16 @@ describe("회원별 관심 영화", () => {
   });
 
   test("서로 다른 회원은 같은 PC에서도 관심 영화 목록을 공유하지 않는다", () => {
-    localStorage.setItem("accessToken", "token-a");
-    localStorage.setItem("username", "member-a");
+    getAccessToken.mockReturnValue("token-a");
+    localStorage.setItem("momo-auth-session-id", "member-a");
 
     toggleFavoriteMovie(movie);
 
     expect(getFavoriteMovies()).toEqual([movie]);
     expect(localStorage.getItem("momo-favorite-movies:member-a")).not.toBeNull();
 
-    localStorage.setItem("accessToken", "token-b");
-    localStorage.setItem("username", "member-b");
+    getAccessToken.mockReturnValue("token-b");
+    localStorage.setItem("momo-auth-session-id", "member-b");
 
     expect(getFavoriteMovies()).toEqual([]);
     expect(isFavoriteMovie(movie.movieCode)).toBe(false);
@@ -63,31 +66,30 @@ describe("회원별 관심 영화", () => {
       { movieCode: "20265678", title: "다른 영화" },
     ]);
 
-    localStorage.setItem("username", "member-a");
+    localStorage.setItem("momo-auth-session-id", "member-a");
 
     expect(getFavoriteMovies()).toEqual([movie]);
   });
 
   test("로그아웃하면 기존 회원의 관심 영화가 비회원에게 노출되지 않는다", () => {
-    localStorage.setItem("accessToken", "token-a");
-    localStorage.setItem("username", "member-a");
+    getAccessToken.mockReturnValue("token-a");
+    localStorage.setItem("momo-auth-session-id", "member-a");
     toggleFavoriteMovie(movie);
 
-    localStorage.removeItem("accessToken");
-    localStorage.removeItem("username");
+    getAccessToken.mockReturnValue(null);
 
     expect(getFavoriteMovies()).toEqual([]);
     expect(isFavoriteMovie(movie.movieCode)).toBe(false);
 
-    localStorage.setItem("accessToken", "token-a");
-    localStorage.setItem("username", "member-a");
+    getAccessToken.mockReturnValue("token-a");
+    localStorage.setItem("momo-auth-session-id", "member-a");
 
     expect(getFavoriteMovies()).toEqual([movie]);
   });
 
   test("소유자가 확인되지 않는 구버전 전역 관심영화는 첫 로그인 계정으로 이전하지 않는다", async () => {
-    localStorage.setItem("accessToken", "token-a");
-    localStorage.setItem("username", "member-a");
+    getAccessToken.mockReturnValue("token-a");
+    localStorage.setItem("momo-auth-session-id", "member-a");
     localStorage.setItem("momo-favorite-movies", JSON.stringify([movie]));
     AxiosApi.favoriteMovies.mockResolvedValue({ data: [] });
 
@@ -101,8 +103,8 @@ describe("회원별 관심 영화", () => {
   });
 
   test("최초 동기화 이후에는 서버 목록을 기준으로 로컬 캐시를 교체한다", async () => {
-    localStorage.setItem("accessToken", "token-a");
-    localStorage.setItem("username", "member-a");
+    getAccessToken.mockReturnValue("token-a");
+    localStorage.setItem("momo-auth-session-id", "member-a");
     localStorage.setItem("momo-favorites-server-synced:member-a", "true");
     toggleFavoriteMovie({ movieCode: "20260001", title: "오래된 로컬 영화" });
     AxiosApi.favoriteMovies.mockResolvedValue({ data: [movie] });
@@ -115,8 +117,8 @@ describe("회원별 관심 영화", () => {
   });
 
   test("계정 전환 중 이전 계정의 관심 영화가 새 계정으로 이전되지 않는다", async () => {
-    localStorage.setItem("accessToken", "token-a");
-    localStorage.setItem("username", "member-a");
+    getAccessToken.mockReturnValue("token-a");
+    localStorage.setItem("momo-auth-session-id", "member-a");
     toggleFavoriteMovie(movie);
 
     let resolveServerFavorites;
@@ -129,8 +131,8 @@ describe("회원별 관심 영화", () => {
     const syncPromise = syncFavoriteMoviesFromServer("member-a");
 
     // 서버 응답이 오기 전에 다른 회원으로 전환한다.
-    localStorage.setItem("accessToken", "token-b");
-    localStorage.setItem("username", "member-b");
+    getAccessToken.mockReturnValue("token-b");
+    localStorage.setItem("momo-auth-session-id", "member-b");
     resolveServerFavorites({ data: [] });
 
     await expect(syncPromise).resolves.toEqual([]);
@@ -139,8 +141,8 @@ describe("회원별 관심 영화", () => {
   });
 
   test("관심 영화 추가와 해제는 서버 저장 후 로컬 캐시를 갱신한다", async () => {
-    localStorage.setItem("accessToken", "token-a");
-    localStorage.setItem("username", "member-a");
+    getAccessToken.mockReturnValue("token-a");
+    localStorage.setItem("momo-auth-session-id", "member-a");
     localStorage.setItem("momo-favorites-server-synced:member-a", "true");
 
     AxiosApi.favoriteMovies

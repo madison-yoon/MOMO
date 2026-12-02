@@ -10,7 +10,7 @@ jest.mock("axios", () => {
 });
 
 import axios from "axios";
-import AxiosApi, { clearAuthSession, storeLoginTokens } from "./AxiosApi";
+import AxiosApi, { clearAuthSession, storeLoginTokens, getAccessToken } from "./AxiosApi";
 
 const requestInterceptor = axios.interceptors.request.use.mock.calls[0][0];
 const responseErrorInterceptor = axios.interceptors.response.use.mock.calls[0][1];
@@ -32,7 +32,8 @@ test("카카오 요청은 쿠키를 포함하고 401에서 JWT 재발급을 시�
     await expect(responseErrorInterceptor(error)).rejects.toBe(error);
   }
   expect(axios.post).not.toHaveBeenCalled();
-  expect(localStorage.getItem("refreshToken")).toBe("existing-refresh");
+  expect(localStorage.getItem("refreshToken")).toBeNull();
+  expect(getAccessToken()).toBe("existing-access");
 });
 
 function unauthorizedRequest() {
@@ -53,12 +54,13 @@ describe("AxiosApi authentication interceptors", () => {
   beforeEach(() => {
     localStorage.clear();
     axios.mockReset();
+    axios.get.mockReset();
+    axios.get.mockResolvedValue({ data: { token: "csrf-test-token" } });
     axios.post.mockReset();
-    axios.mockResolvedValue({ data: { success: true } });
   });
 
   test("clearAuthSession removes both tokens and broadcasts one auth event", () => {
-    storeLoginTokens("access-token", "refresh-token");
+    storeLoginTokens("access-token");
     const listener = jest.fn();
     window.addEventListener("momo-auth-changed", listener);
 
@@ -66,6 +68,7 @@ describe("AxiosApi authentication interceptors", () => {
 
     expect(localStorage.getItem("accessToken")).toBeNull();
     expect(localStorage.getItem("refreshToken")).toBeNull();
+    expect(getAccessToken()).toBeNull();
     expect(localStorage.getItem("username")).toBeNull();
     expect(localStorage.getItem("nickname")).toBeNull();
     expect(listener).toHaveBeenCalledTimes(1);
@@ -82,20 +85,22 @@ describe("AxiosApi authentication interceptors", () => {
         }),
     );
 
-    storeLoginTokens("old-access", "old-refresh");
+    storeLoginTokens("old-access");
     const firstRequest = unauthorizedRequest();
     const firstRefresh = responseErrorInterceptor(
       unauthorizedError(firstRequest),
     );
+    for (let i = 0; i < 8 && pending.length < 1; i += 1) await Promise.resolve();
 
     // 로그아웃 후 다른 계정으로 로그인해 새로운 재발급을 시작한다.
     clearAuthSession();
-    storeLoginTokens("new-access", "new-refresh");
+    storeLoginTokens("new-access");
 
     const secondRequest = unauthorizedRequest();
     const secondRefresh = responseErrorInterceptor(
       unauthorizedError(secondRequest),
     );
+    for (let i = 0; i < 8 && pending.length < 2; i += 1) await Promise.resolve();
 
     // 이전 세션의 응답은 새 토큰을 저장하지 못해야 한다.
     pending[0].resolve({
@@ -114,6 +119,7 @@ describe("AxiosApi authentication interceptors", () => {
     const thirdRefresh = responseErrorInterceptor(
       unauthorizedError(thirdRequest),
     );
+    for (let i = 0; i < 8 && pending.length < 2; i += 1) await Promise.resolve();
 
     expect(axios.post).toHaveBeenCalledTimes(2);
 
@@ -126,12 +132,13 @@ describe("AxiosApi authentication interceptors", () => {
 
     await Promise.all([secondRefresh, thirdRefresh]);
 
-    expect(localStorage.getItem("accessToken")).toBe("fresh-access");
-    expect(localStorage.getItem("refreshToken")).toBe("fresh-refresh");
+    expect(getAccessToken()).toBe("fresh-access");
+    expect(localStorage.getItem("accessToken")).toBeNull();
+    expect(localStorage.getItem("refreshToken")).toBeNull();
   });
 
   test("temporary refresh server errors do not erase a valid local session", async () => {
-    storeLoginTokens("access-token", "refresh-token");
+    storeLoginTokens("access-token");
     axios.post.mockRejectedValue({
       response: { status: 503 },
     });
@@ -144,8 +151,8 @@ describe("AxiosApi authentication interceptors", () => {
       response: { status: 503 },
     });
 
-    expect(localStorage.getItem("accessToken")).toBe("access-token");
-    expect(localStorage.getItem("refreshToken")).toBe("refresh-token");
+    expect(getAccessToken()).toBe("access-token");
+    expect(localStorage.getItem("refreshToken")).toBeNull();
   });
 });
 
@@ -225,7 +232,7 @@ describe("네이버·구글 OAuth API 계약", () => {
 
 
 test.each(["naver", "google"])("%s OAuth 401은 재발급·기존 세션 삭제 없이 콜백에 전달한다", async provider => {
-  axios.post.mockClear(); storeLoginTokens("current-access", "current-refresh");
+  axios.post.mockClear(); storeLoginTokens("current-access");
   for (const suffix of ["", "/authorize"]) {
     const config = requestInterceptor({url:`http://localhost:8111/api/auth/${provider}${suffix}`,headers:{}});
     expect(config.headers.Authorization).toBeUndefined();
@@ -233,11 +240,12 @@ test.each(["naver", "google"])("%s OAuth 401은 재발급·기존 세션 삭제 
     await expect(responseErrorInterceptor(error)).rejects.toBe(error);
   }
   expect(axios.post).not.toHaveBeenCalled();
-  expect(localStorage.getItem("refreshToken")).toBe("current-refresh");
+  expect(localStorage.getItem("refreshToken")).toBeNull();
+  expect(getAccessToken()).toBe("current-access");
 });
 
 test.each(["kakao","naver","google"])("%s 탈퇴 API는 로그인 공개 경로와 달리 Bearer 인증을 전달한다", provider => {
-  storeLoginTokens("delete-access", "delete-refresh");
+  storeLoginTokens("delete-access");
   const config=requestInterceptor({url:`http://localhost:8111/api/auth/${provider}/delete/complete`,headers:{}});
   expect(config.headers.Authorization).toBe("Bearer delete-access");
 });

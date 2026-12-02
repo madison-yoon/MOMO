@@ -1,5 +1,5 @@
 import { safeRequestFailure } from "./safeRequestFailure";
-import AxiosApi from "../api/AxiosApi";
+import AxiosApi, { getAuthSessionMarker, getAccessToken } from "../api/AxiosApi";
 
 const FAVORITES_KEY_PREFIX = "momo-favorite-movies:";
 const FAVORITES_SYNCED_KEY_PREFIX = "momo-favorites-server-synced:";
@@ -9,11 +9,9 @@ let syncPromiseUserId = null;
 
 // 로그인한 회원의 고유 계정 키를 반환한다.
 export function getCurrentFavoriteUserId() {
-  const accessToken = localStorage.getItem("accessToken");
-  const loginId = localStorage.getItem("username");
-
-  if (!accessToken || !loginId) return null;
-  return loginId.trim() || null;
+  if (!getAccessToken()) return null;
+  // Keep cache entries scoped to an opaque session identifier, not a persisted login ID.
+  return getAuthSessionMarker();
 }
 
 function getFavoritesKey(userId) {

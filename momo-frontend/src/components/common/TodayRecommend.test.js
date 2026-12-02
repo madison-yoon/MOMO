@@ -7,14 +7,23 @@ jest.mock("react-router-dom", () => ({
   useNavigate: () => jest.fn(),
 }));
 
-jest.mock("../../api/AxiosApi", () => ({
-  boxOfficeRecommendations: jest.fn(),
-  movieRating: jest.fn(),
-  movieDetail: jest.fn(),
-  moviePoster: jest.fn(),
-  moviePosterStatuses: jest.fn(),
-  myLikedMovies: jest.fn(),
-}));
+jest.mock("../../api/AxiosApi", () => {
+  const api = {
+    boxOfficeRecommendations: jest.fn(),
+    movieRating: jest.fn(),
+    movieDetail: jest.fn(),
+    moviePoster: jest.fn(),
+    moviePosterStatuses: jest.fn(),
+    myLikedMovies: jest.fn(),
+  };
+  return {
+    __esModule: true,
+    getAccessToken: jest.fn(() => null),
+    restoreAuthSession: jest.fn().mockResolvedValue(false),
+    default: api,
+    ...api,
+  };
+});
 
 jest.mock("../../utils/favorites", () => ({
   getFavoriteMovies: () => [],
@@ -24,6 +33,9 @@ describe("TodayRecommend poster recovery", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     localStorage.clear();
+    const api = require("../../api/AxiosApi");
+    api.getAccessToken.mockReturnValue(null);
+    api.restoreAuthSession.mockResolvedValue(false);
     AxiosApi.boxOfficeRecommendations.mockResolvedValue({
       data: [
         {
@@ -111,7 +123,9 @@ describe("TodayRecommend poster recovery", () => {
   });
 
   test.each(["empty", "unsupported"])("falls back to all candidates after %s genre results", async (mode) => {
-    localStorage.setItem("accessToken", "test-session");
+    const api = require("../../api/AxiosApi");
+    api.getAccessToken.mockReturnValue("test-session");
+    api.restoreAuthSession.mockResolvedValue(true);
     AxiosApi.myLikedMovies.mockResolvedValue({ data: [{ movieCode: "20260002", genre: "드라마" }] });
     AxiosApi.boxOfficeRecommendations.mockImplementation((genre) => {
       if (genre) return mode === "empty"

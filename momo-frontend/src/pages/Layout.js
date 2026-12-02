@@ -1,5 +1,5 @@
 import { safeRequestFailure } from "../utils/safeRequestFailure";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Link,
   NavLink,
@@ -31,6 +31,8 @@ import AxiosApi, {
   clearAuthSession,
   getAuthSessionVersion,
   isAuthSessionCurrent,
+  getAccessToken,
+  restoreAuthSession,
 } from "../api/AxiosApi";
 import {
   getCurrentFavoriteUserId,
@@ -52,6 +54,7 @@ function Layout() {
   const [nickname, setNickname] = useState("");
   const [authLoading, setAuthLoading] = useState(true);
   const [logoutLoading, setLogoutLoading] = useState(false);
+  const initialFavoritesRestored = useRef(false);
 
   // ========================================
   // 로그인한 회원의 관심 영화는 서버를 기준으로 동기화한다.
@@ -67,9 +70,11 @@ function Layout() {
 
     syncFavorites();
     window.addEventListener("momo-auth-changed", syncFavorites);
+    window.addEventListener("momo-auth-restored", syncFavorites);
 
     return () => {
       window.removeEventListener("momo-auth-changed", syncFavorites);
+      window.removeEventListener("momo-auth-restored", syncFavorites);
     };
   }, []);
 
@@ -84,14 +89,20 @@ function Layout() {
       if (activeController) activeController.abort();
       const controller = new AbortController();
       activeController = controller;
-      const accessToken = localStorage.getItem("accessToken");
+      const restored = await restoreAuthSession();
+      if (!active || controller.signal.aborted) return;
 
-      if (!accessToken) {
+      if (!getAccessToken()) {
         if (active) {
           setNickname("");
           setAuthLoading(false);
         }
         return;
+      }
+
+      if (restored && !initialFavoritesRestored.current) {
+        initialFavoritesRestored.current = true;
+        window.dispatchEvent(new Event("momo-auth-restored"));
       }
 
       try {

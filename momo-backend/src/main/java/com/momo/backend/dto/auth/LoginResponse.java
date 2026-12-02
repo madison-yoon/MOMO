@@ -1,6 +1,7 @@
 package com.momo.backend.dto.auth;
 
 import com.momo.backend.entity.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 public record LoginResponse(
         Long userId,
@@ -8,7 +9,7 @@ public record LoginResponse(
         String nickname,
         String profileImage,
         String accessToken,
-        String refreshToken,
+        @JsonIgnore String refreshToken,
         String tokenType,
         com.momo.backend.entity.AuthProvider provider
 ) {

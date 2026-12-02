@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import AxiosApi from "../../api/AxiosApi";
+import AxiosApi, { getAccessToken } from "../../api/AxiosApi";
 import ChatPopup from "./ChatPopup";
 
 const defaultViewport = { width: window.innerWidth, height: window.innerHeight };
@@ -12,6 +12,8 @@ const setViewport = (width, height) => {
 
 jest.mock("../../api/AxiosApi", () => ({
   __esModule: true,
+  getAccessToken: jest.fn(),
+  restoreAuthSession: jest.fn().mockResolvedValue(true),
   default: {
     memberMe: jest.fn(),
     chatImageUpload: jest.fn(),
@@ -54,7 +56,7 @@ class MockWebSocket {
 describe("ChatPopup", () => {
   beforeEach(() => {
     localStorage.clear();
-    localStorage.setItem("accessToken", "test-access-token");
+    getAccessToken.mockReturnValue("test-access-token");
     AxiosApi.memberMe.mockResolvedValue({ data: { userId: 7 } });
     AxiosApi.chatImageUpload.mockResolvedValue({ data: { imageId: "9c9bb1a8-f922-4ea1-8c41-2f2d987eadd1" } });
     AxiosApi.chatImageGet.mockResolvedValue({ data: new Blob(["image-bytes"], { type: "image/png" }) });
@@ -187,7 +189,7 @@ describe("ChatPopup", () => {
     fireEvent.click(screen.getByRole("button", { name: "공용 채팅 열기" }));
     await waitFor(() => expect(MockWebSocket.instances[0].send).toHaveBeenCalled());
 
-    localStorage.removeItem("accessToken");
+    getAccessToken.mockReturnValue(null);
     act(() => window.dispatchEvent(new Event("momo-auth-changed")));
 
     await waitFor(() => expect(MockWebSocket.instances[0].close).toHaveBeenCalled());
@@ -343,7 +345,7 @@ describe("ChatPopup", () => {
     const logoutSocket = MockWebSocket.instances[0];
     await act(async () => { await Promise.resolve(); });
     act(() => logoutSocket.drop());
-    localStorage.removeItem("accessToken");
+    getAccessToken.mockReturnValue(null);
     act(() => window.dispatchEvent(new Event("momo-auth-changed")));
     await act(async () => { jest.advanceTimersByTime(60_000); });
     expect(MockWebSocket.instances).toHaveLength(1);
