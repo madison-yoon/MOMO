@@ -49,10 +49,16 @@ class KakaoAuthControllerTest {
         when(logins.login(com.momo.backend.entity.AuthProvider.KAKAO, info)).thenReturn(new LoginResponse(1L, "kakao-test", "표본회원", null, "momo-test-access", "momo-test-refresh", "Bearer", com.momo.backend.entity.AuthProvider.KAKAO));
         var request = post("/api/auth/kakao").cookie(new Cookie("momo_kakao_state", state))
                 .contentType("application/json").content("{\"code\":\"code\",\"state\":\"" + state + "\"}");
-        mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(1))
+        var result = mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(1))
                 .andExpect(jsonPath("$.accessToken").value("momo-test-access"))
-                .andExpect(jsonPath("$.refreshToken").value("momo-test-refresh"))
-                .andExpect(cookie().maxAge("momo_kakao_state", 0));
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(cookie().maxAge("momo_kakao_state", 0)).andReturn();
+        var cookieHeaders = result.getResponse().getHeaders("Set-Cookie");
+        org.junit.jupiter.api.Assertions.assertTrue(cookieHeaders.stream().anyMatch(value ->
+                value.contains("momo_refresh=momo-test-refresh")
+                        && value.contains("Path=/api/auth/reissue")
+                        && value.contains("HttpOnly")
+                        && value.contains("SameSite=Lax")));
         mvc.perform(request).andExpect(status().isUnauthorized());
         verify(oauth, times(1)).authenticate("code");
     }
