@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import ArchiveAuthFrame from "../components/redesign/ArchiveAuthFrame";
-import { getSocialCallbackAttempt, clearSocialCallbackState, socialProviderName } from "../auth/socialOAuthFlow";
+import { getSocialCallbackAttempt, getSocialCallbackPurpose, clearSocialCallbackState, socialProviderName } from "../auth/socialOAuthFlow";
 import { isAuthSessionCurrent, isAuthIdentityCurrent, clearAuthSession, getAuthSessionMarker, restoreAuthSession } from "../api/AxiosApi";
 import { completeLogin } from "../utils/completeLogin";
 
@@ -27,8 +27,8 @@ export default function SocialOAuthCallback({ provider }) {
         return;
       }
 
-      // 새로고침으로 사라진 메모리 Access Token을 HttpOnly Refresh Cookie로 복원한다.
-      await restoreAuthSession();
+      // 로그인 콜백은 기존 세션 복원이 필요 없다. 탈퇴 콜백에만 쿠키 기반 복원을 적용한다.
+      if (getSocialCallbackPurpose(provider) === "DELETE") await restoreAuthSession();
       if (!active) return;
 
       try {
