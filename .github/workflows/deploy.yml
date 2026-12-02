@@ -49,11 +49,11 @@ jobs:
             commands: [
               "set -Eeuo pipefail",
               "cd /opt/momo",
-              "APP_USER=\$(stat -c '%U' /opt/momo)",
-              "sudo -u \"\$APP_USER\" git -C /opt/momo fetch --no-tags origin main",
-              "sudo -u \"\$APP_USER\" git -C /opt/momo checkout --detach --force \"\($sha)\"",
-              "sudo -u \"\$APP_USER\" git -C /opt/momo reset --hard \"\($sha)\"",
-              "sudo -u \"\$APP_USER\" bash /opt/momo/server/scripts/deploy.sh \"\($sha)\""
+              "APP_USER=$(stat -c '%U' /opt/momo)",
+              "sudo -u \"$APP_USER\" git -C /opt/momo fetch --no-tags origin main",
+              "sudo -u \"$APP_USER\" git -C /opt/momo checkout --detach --force \"\($sha)\"",
+              "sudo -u \"$APP_USER\" git -C /opt/momo reset --hard \"\($sha)\"",
+              "sudo -u \"$APP_USER\" bash /opt/momo/server/scripts/deploy.sh \"\($sha)\""
             ]
           }')"
           COMMAND_ID="$(aws ssm send-command \
