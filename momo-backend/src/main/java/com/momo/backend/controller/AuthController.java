@@ -33,6 +33,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.http.MediaType;
 import com.momo.backend.service.RefreshTokenService;
+import com.momo.backend.security.AuthTokenCookie;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.web.csrf.CsrfToken;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.CookieValue;
+import java.util.Map;
 import com.momo.backend.dto.auth.TokenRefreshRequest;
 import com.momo.backend.dto.auth.TokenRefreshResponse;
 
@@ -48,6 +54,9 @@ public class AuthController {
         // JWT 발급 담당
          private final com.momo.backend.service.LoginSessionService loginSessions;
          private final com.momo.backend.service.AccountDeletionService deletions;
+
+        @Value("${jwt.refresh-exp-ms:604800000}")
+        private long refreshTokenTtlMillis;
 
         // 1. 회원가입
 
@@ -65,22 +74,53 @@ public class AuthController {
         // 로그인 및 Access Token과 Refresh Token 발급
         @PostMapping("/login")
         public ResponseEntity<LoginResponse> login(
-                        @Valid @RequestBody LoginRequest dto) {
+                        @Valid @RequestBody LoginRequest dto,
+                        HttpServletRequest request) {
 
                 User user = authService.login(
                                 dto.getLoginId(),
                                 dto.getPassword());
 
-                 return ResponseEntity.ok(loginSessions.issue(user));
+                LoginResponse response = loginSessions.issue(user);
+                return ResponseEntity.ok()
+                                .cacheControl(org.springframework.http.CacheControl.noStore())
+                                .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                                                AuthTokenCookie.issue(response.refreshToken(), request.isSecure(),
+                                                                refreshTokenTtlMillis).toString())
+                                .body(response);
         }
 
-        // Refresh Token Rotation을 통한 토큰 재발급
+        // 재발급용 CSRF 토큰을 발급한다. Refresh Token 자체는 HttpOnly 쿠키로만 전송한다.
+        @GetMapping("/csrf")
+        public ResponseEntity<Map<String, String>> csrfToken(CsrfToken csrfToken) {
+                return ResponseEntity.ok()
+                                .cacheControl(org.springframework.http.CacheControl.noStore())
+                                .body(Map.of("token", csrfToken.getToken()));
+        }
+
+        // Refresh Token Rotation은 HttpOnly 쿠키와 CSRF 검증으로만 수행한다.
         @PostMapping("/reissue")
         public ResponseEntity<TokenRefreshResponse> reissue(
-                        @Valid @RequestBody TokenRefreshRequest dto) {
+                        @CookieValue(name = AuthTokenCookie.NAME, required = false) String refreshToken,
+                        HttpServletRequest request) {
+                if (refreshToken == null || refreshToken.isBlank()) {
+                        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                                        .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                                                        AuthTokenCookie.clear(request.isSecure()).toString())
+                                        .build();
+                }
+                TokenRefreshResponse response = refreshTokenService.reissue(refreshToken);
+                return ResponseEntity.ok()
+                                .cacheControl(org.springframework.http.CacheControl.noStore())
+                                .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                                                AuthTokenCookie.issue(response.refreshToken(), request.isSecure(),
+                                                                refreshTokenTtlMillis).toString())
+                                .body(response);
+        }
 
-                return ResponseEntity.ok(
-                                refreshTokenService.reissue(dto.refreshToken()));
+        // 서비스 단위 테스트에서 사용하는 내부 헬퍼이며 HTTP 엔드포인트는 쿠키만 받는다.
+        public TokenRefreshResponse reissue(TokenRefreshRequest dto) {
+                return refreshTokenService.reissue(dto.refreshToken());
         }
         // 3. 로그인한 회원 정보 조회
 
@@ -113,7 +153,8 @@ public class AuthController {
         @DeleteMapping("/me")
         public ResponseEntity<String> deleteMyAccount(
                         @Valid @RequestBody UserDeleteRequest dto,
-                        Authentication authentication) {
+                        Authentication authentication,
+                        HttpServletRequest request) {
 
                 // 회원 탈퇴 처리
                  deletions.delete(MemberPrincipal.requireUserId(authentication), dto);
@@ -121,20 +162,27 @@ public class AuthController {
                 // 인증 정보 제거
                 SecurityContextHolder.clearContext();
 
-                return ResponseEntity.ok("회원 탈퇴가 완료되었습니다.");
+                return ResponseEntity.ok()
+                                .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                                                AuthTokenCookie.clear(request.isSecure()).toString())
+                                .body("회원 탈퇴가 완료되었습니다.");
         }
 
         // 로그아웃 및 Refresh Token 삭제
         @PostMapping("/logout")
         public ResponseEntity<Void> logout(
-                        Authentication authentication) {
+                        Authentication authentication,
+                        HttpServletRequest request) {
 
                 refreshTokenService.deleteByUserIdWithLock(
                                 MemberPrincipal.requireUserId(authentication));
 
                 SecurityContextHolder.clearContext();
 
-                return ResponseEntity.noContent().build();
+                return ResponseEntity.noContent()
+                                .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                                                AuthTokenCookie.clear(request.isSecure()).toString())
+                                .build();
         }
 
         // 7. 내가 누른 좋아요 총개수 조회
