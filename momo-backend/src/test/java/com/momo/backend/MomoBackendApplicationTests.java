@@ -19,6 +19,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import jakarta.servlet.http.Cookie;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -136,9 +138,10 @@ class MomoBackendApplicationTests {
         JsonNode login = objectMapper.readTree(
                 loginResult.getResponse().getContentAsString());
         String accessToken = login.path("accessToken").asString("");
-        String refreshToken = login.path("refreshToken").asString("");
+        String refreshToken = cookieValue(loginResult, "momo_refresh");
         assertTrue(!accessToken.isBlank());
         assertTrue(!refreshToken.isBlank());
+        assertTrue(login.path("refreshToken").isMissingNode());
 
         String favoriteRequest = """
                 {
@@ -261,31 +264,43 @@ class MomoBackendApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
 
+        MvcResult csrfResult = mockMvc.perform(get("/api/auth/csrf"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String csrfToken = objectMapper.readTree(csrfResult.getResponse().getContentAsString())
+                .path("token").asString("");
+        assertTrue(!csrfToken.isBlank());
+
         MvcResult refreshResult = mockMvc.perform(post("/api/auth/reissue")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"refreshToken":"%s"}
-                                """.formatted(refreshToken)))
+                        .cookie(new Cookie("momo_refresh", refreshToken), new Cookie("XSRF-TOKEN", csrfToken))
+                        .header("X-XSRF-TOKEN", csrfToken))
                 .andExpect(status().isOk())
                 .andReturn();
 
-        JsonNode refreshed = objectMapper.readTree(
-                refreshResult.getResponse().getContentAsString());
+        JsonNode refreshed = objectMapper.readTree(refreshResult.getResponse().getContentAsString());
         String newAccessToken = refreshed.path("accessToken").asString("");
-        String newRefreshToken = refreshed.path("refreshToken").asString("");
+        String newRefreshToken = cookieValue(refreshResult, "momo_refresh");
         assertTrue(!newAccessToken.isBlank());
         assertTrue(!newRefreshToken.isBlank());
+        assertTrue(refreshed.path("refreshToken").isMissingNode());
 
         mockMvc.perform(post("/api/auth/logout")
                         .header("Authorization", "Bearer " + newAccessToken))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(post("/api/auth/reissue")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"refreshToken":"%s"}
-                                """.formatted(newRefreshToken)))
+                        .cookie(new Cookie("momo_refresh", newRefreshToken), new Cookie("XSRF-TOKEN", csrfToken))
+                        .header("X-XSRF-TOKEN", csrfToken))
                 .andExpect(status().isUnauthorized());
+    }
+
+
+    private String cookieValue(MvcResult result, String name) {
+        return result.getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(header -> header.startsWith(name + "="))
+                .map(header -> header.substring(name.length() + 1).split(";", 2)[0])
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(name + " cookie was not set"));
     }
 
     @Test
