@@ -23,6 +23,8 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -53,6 +55,17 @@ public class SecurityConfig {
                                 .orElseThrow(() -> new UsernameNotFoundException("회원 정보를 찾을 수 없습니다."));
         }
 
+        // 쿠키 기반 Refresh Token 재발급에만 적용하는 double-submit CSRF 토큰.
+        @Bean
+        public CookieCsrfTokenRepository csrfTokenRepository() {
+                CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+                repository.setCookieCustomizer(cookie -> cookie
+                                .path("/")
+                                .sameSite("Lax")
+                                .secure(true));
+                return repository;
+        }
+
         // JWT 기반 무상태 인증 및 URL별 접근 권한 설정
         @Bean
         public SecurityFilterChain securityFilterChain(
@@ -60,7 +73,12 @@ public class SecurityConfig {
                         TokenProvider tokenProvider, UserRepository userRepository) throws Exception {
 
                 http
-                                .csrf(csrf -> csrf.disable())
+                                .csrf(csrf -> csrf
+                                                .csrfTokenRepository(csrfTokenRepository())
+                                                .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                                                .requireCsrfProtectionMatcher(request ->
+                                                                HttpMethod.POST.matches(request.getMethod())
+                                                                                && "/api/auth/reissue".equals(request.getServletPath())))
                                 .cors(cors -> {
                                 })
                                 .sessionManagement(session -> session
@@ -105,6 +123,7 @@ public class SecurityConfig {
                                                                 "/api/auth/kakao/authorize",
                                                                 "/api/auth/naver/authorize",
                                                                 "/api/auth/google/authorize",
+                                                                "/api/auth/csrf",
                                                                 "/api/auth/exists/id/**",
                                                                 "/api/auth/users/*/profile-image")
                                                 .permitAll()
