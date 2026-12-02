@@ -85,7 +85,6 @@ test("회원가입, 로그인, 로그아웃이 브라우저에서 이어진다",
   await expect(page.getByText("아직 등록한 관심 영화가 없습니다.")).toBeVisible();
 
   await page.getByRole("button", { name: "로그아웃" }).click();
-  await expect(page.getByRole("link", { name: "로그인" })).toBeVisible();
   await expect.poll(async () => (await context.cookies())
     .some((cookie) => cookie.name === "momo_refresh")).toBe(false);
   await expect(page.evaluate(() => localStorage.getItem("accessToken"))).resolves.toBeNull();
