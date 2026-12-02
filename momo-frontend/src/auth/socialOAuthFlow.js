@@ -8,6 +8,7 @@ const providers = {
 const attempts = new Map();
 export const socialStateKey = provider => `momo-${provider}-login-state`;
 const loginSessionKey = provider => `momo-${provider}-login-session`;
+const activePurposeKey = provider => `momo-${provider}-active-purpose`;
 export const socialDeleteStateKey = provider => `momo-${provider}-delete-state`;
 export const socialProviderName = provider => providers[provider]?.name || "소셜";
 export const DELETE_CONFIRMATION = "MOMO 회원 탈퇴";
@@ -40,6 +41,8 @@ const prepare = async (provider, purpose, confirmation) => {
     sessionStorage.setItem(socialStateKey(provider), "LOGIN");
     sessionStorage.setItem(loginSessionKey(provider), JSON.stringify({sessionMarker}));
   }
+  // A tab may have only one active callback intent per provider. Starting a newer flow wins.
+  sessionStorage.setItem(activePurposeKey(provider), purpose);
   // 인가 코드는 메모리에만 보관하고 새 인가가 시작되면 이전 교환 결과를 폐기한다.
   attempts.delete(`${provider}:${purpose}`);
   return url.toString();
@@ -47,17 +50,24 @@ const prepare = async (provider, purpose, confirmation) => {
 export const prepareSocialLogin = provider => prepare(provider, "LOGIN");
 export const prepareSocialDelete = (provider, confirmation) => prepare(provider, "DELETE", confirmation);
 
+export const getSocialCallbackPurpose = provider => {
+  const purpose = sessionStorage.getItem(activePurposeKey(provider));
+  return purpose === "LOGIN" || purpose === "DELETE" ? purpose : null;
+};
+
 export const clearSocialCallbackState = (provider) => {
   sessionStorage.removeItem(socialStateKey(provider));
   sessionStorage.removeItem(loginSessionKey(provider));
   sessionStorage.removeItem(socialDeleteStateKey(provider));
+  sessionStorage.removeItem(activePurposeKey(provider));
 };
 
 // 탭의 목적 정보는 분기 힌트일 뿐이며, 서버가 목적·공급자·대상 회원을 최종 검증한다.
 export const getSocialCallbackAttempt = (provider, code, state) => {
   const deletion = readDelete(provider);
-  const isDelete = Boolean(deletion);
-  const isLogin = sessionStorage.getItem(socialStateKey(provider)) === "LOGIN";
+  const activePurpose = getSocialCallbackPurpose(provider);
+  const isDelete = activePurpose === "DELETE" && Boolean(deletion);
+  const isLogin = activePurpose === "LOGIN" && sessionStorage.getItem(socialStateKey(provider)) === "LOGIN";
   if (!providers[provider] || !code || !state || isDelete === isLogin)
     throw new Error("소셜 인증 요청을 확인할 수 없습니다. 다시 시작해 주세요.");
   if (isDelete && !isAuthIdentityCurrent(deletion.identity)) throw new Error("인증 상태가 변경되었습니다. 탈퇴를 다시 시작해 주세요.");
