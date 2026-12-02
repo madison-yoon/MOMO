@@ -2,6 +2,7 @@
 package com.momo.backend.service;
 
 import com.momo.backend.dto.review.ReviewResponse;
+import com.momo.backend.dto.review.ReviewReactionSummaryResponse;
 import com.momo.backend.entity.Review;
 import com.momo.backend.entity.ReviewReactions;
 import com.momo.backend.entity.User;
@@ -118,7 +119,7 @@ public class ReviewReactionService {
 
         // 리뷰 존재 여부와 좋아요·싫어요 수를 단일 쿼리로 조회한다.
         ReviewReactionRepository.ReviewResponseSummary summary =
-                reactionRepository.findResponseSummaryByReviewId(reviewId);
+                reactionRepository.findResponseSummaryByReviewId(reviewId, null);
         if (summary == null) {
             throw new CustomException(
                     "REVIEW_NOT_FOUND",
@@ -129,6 +130,24 @@ public class ReviewReactionService {
         long dislikeCount = summary.getDislikeCount();
 
         return new long[]{likeCount, dislikeCount};
+    }
+
+    // 반응 수와 현재 사용자의 선택을 같은 집계 쿼리로 반환한다.
+    @Transactional(readOnly = true)
+    public ReviewReactionSummaryResponse getReactionSummary(Long reviewId, Long userId) {
+        ReviewReactionRepository.ReviewResponseSummary summary =
+                reactionRepository.findResponseSummaryByReviewId(reviewId, userId);
+        if (summary == null) {
+            throw new CustomException("REVIEW_NOT_FOUND", "리뷰를 찾을 수 없습니다.");
+        }
+
+        Integer reaction = summary.getMyReaction();
+        return new ReviewReactionSummaryResponse(
+                reviewId,
+                summary.getLikeCount(),
+                summary.getDislikeCount(),
+                reaction == null ? null : reaction == 1
+        );
     }
 
     // 로그인한 회원이 좋아요한 리뷰 목록 조회
