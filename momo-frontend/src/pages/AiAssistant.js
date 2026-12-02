@@ -100,17 +100,20 @@ export default function AiAssistant() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [authenticated, setAuthenticated] = useState(() =>
-    Boolean(
-      localStorage.getItem("accessToken") ||
-      localStorage.getItem("refreshToken"),
-    ),
-  );
+  const [authenticated, setAuthenticated] = useState(() => Boolean(getAccessToken()));
+  const [authReady, setAuthReady] = useState(() => Boolean(getAccessToken()));
   const pending = useRef(false);
   const request = useRef(null);
   const generation = useRef(0);
 
   useEffect(() => {
+    let active = true;
+    restoreAuthSession().then(() => {
+      if (active) {
+        setAuthenticated(Boolean(getAccessToken()));
+        setAuthReady(true);
+      }
+    });
     // 로그인 계정이 바뀌면 진행 중 요청을 취소하고 이전 회원의 질문·답변을 지운다.
     const reset = () => {
       generation.current += 1;
@@ -120,17 +123,13 @@ export default function AiAssistant() {
       setResult(null);
       setError("");
       setQuestion("");
-      setAuthenticated(
-        Boolean(
-          localStorage.getItem("accessToken") ||
-          localStorage.getItem("refreshToken"),
-        ),
-      );
+      setAuthenticated(Boolean(getAccessToken()));
+      setAuthReady(true);
     };
     const storageChanged = (event) => {
       if (
         !event.key ||
-        ["accessToken", "refreshToken", "momo-auth-session-id"].includes(
+        ["momo-auth-session-id"].includes(
           event.key,
         )
       )
@@ -139,6 +138,7 @@ export default function AiAssistant() {
     window.addEventListener("momo-auth-changed", reset);
     window.addEventListener("storage", storageChanged);
     return () => {
+      active = false;
       generation.current += 1;
       request.current?.abort();
       window.removeEventListener("momo-auth-changed", reset);
@@ -193,6 +193,7 @@ export default function AiAssistant() {
     }
   };
 
+  if (!authReady) return <Page><p role="status">로그인 상태를 확인하고 있습니다.</p></Page>;
   if (!authenticated) return <Navigate to="/login" replace />;
 
   return (
