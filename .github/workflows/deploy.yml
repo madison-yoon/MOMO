@@ -1,0 +1,102 @@
+name: MOMO Deploy to AWS
+
+on:
+  workflow_run:
+    workflows: ["MOMO Build and Test"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: momo-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy verified main commit to EC2
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      AWS_REGION: ap-southeast-2
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+      EC2_INSTANCE_ID: ${{ secrets.AWS_EC2_INSTANCE_ID }}
+    steps:
+      - name: Validate deployment target and commit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EC2_INSTANCE_ID" =~ ^i-[0-9a-f]+$ ]]
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Dispatch deployment through SSM
+        id: dispatch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          PARAMETERS="$(jq -cn --arg sha "$DEPLOY_SHA" '{
+            commands: [
+              "set -Eeuo pipefail",
+              "cd /opt/momo",
+              "git fetch --no-tags origin \"\($sha)\"",
+              "git checkout --detach --force \"\($sha)\"",
+              "git reset --hard \"\($sha)\"",
+              "bash server/scripts/deploy.sh \"\($sha)\""
+            ]
+          }')"
+          COMMAND_ID="$(aws ssm send-command \
+            --region "$AWS_REGION" \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "MOMO deploy $DEPLOY_SHA" \
+            --parameters "$PARAMETERS" \
+            --query 'Command.CommandId' \
+            --output text)"
+          test -n "$COMMAND_ID"
+          echo "command_id=$COMMAND_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for deployment and report result
+        shell: bash
+        env:
+          COMMAND_ID: ${{ steps.dispatch.outputs.command_id }}
+        run: |
+          set -Eeuo pipefail
+          STATUS="Pending"
+          for attempt in $(seq 1 120); do
+            STATUS="$(aws ssm get-command-invocation \
+              --region "$AWS_REGION" \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query 'Status' --output text 2>/dev/null || true)"
+            case "$STATUS" in
+              Success)
+                aws ssm get-command-invocation \
+                  --region "$AWS_REGION" --command-id "$COMMAND_ID" \
+                  --instance-id "$EC2_INSTANCE_ID" \
+                  --query 'StandardOutputContent' --output text
+                exit 0
+                ;;
+              Failed|Cancelled|TimedOut|Cancelling)
+                aws ssm get-command-invocation \
+                  --region "$AWS_REGION" --command-id "$COMMAND_ID" \
+                  --instance-id "$EC2_INSTANCE_ID" \
+                  --query '{Status:Status,ResponseCode:ResponseCode,Stdout:StandardOutputContent,Stderr:StandardErrorContent}' \
+                  --output json
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "SSM command did not finish in 20 minutes (last status: $STATUS)." >&2
+          exit 1
