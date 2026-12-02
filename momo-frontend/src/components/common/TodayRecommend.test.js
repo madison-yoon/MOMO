@@ -7,17 +7,23 @@ jest.mock("react-router-dom", () => ({
   useNavigate: () => jest.fn(),
 }));
 
-jest.mock("../../api/AxiosApi", () => ({
-  __esModule: true,
-  getAccessToken: jest.fn(() => null),
-  restoreAuthSession: jest.fn().mockResolvedValue(false),
-  boxOfficeRecommendations: jest.fn(),
-  movieRating: jest.fn(),
-  movieDetail: jest.fn(),
-  moviePoster: jest.fn(),
-  moviePosterStatuses: jest.fn(),
-  myLikedMovies: jest.fn(),
-}));
+jest.mock("../../api/AxiosApi", () => {
+  const api = {
+    boxOfficeRecommendations: jest.fn(),
+    movieRating: jest.fn(),
+    movieDetail: jest.fn(),
+    moviePoster: jest.fn(),
+    moviePosterStatuses: jest.fn(),
+    myLikedMovies: jest.fn(),
+  };
+  return {
+    __esModule: true,
+    getAccessToken: jest.fn(() => null),
+    restoreAuthSession: jest.fn().mockResolvedValue(false),
+    default: api,
+    ...api,
+  };
+});
 
 jest.mock("../../utils/favorites", () => ({
   getFavoriteMovies: () => [],
