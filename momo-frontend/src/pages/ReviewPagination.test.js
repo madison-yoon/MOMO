@@ -77,6 +77,19 @@ test("영화별 경로도 기존 리뷰 테마를 사용하고 일반 리뷰 목
   expect(AxiosApi.movieReviews).not.toHaveBeenCalled();
 });
 
+test("리뷰 상세의 반응 수와 내 반응은 단일 요약 API로 조회한다", async () => {
+  AxiosApi.reviewReactionCounts.mockResolvedValue({
+    data: { reviewId: 1, likeCount: 4, dislikeCount: 1, myReaction: true },
+  });
+
+  render(<ReviewDetail />);
+
+  const likeButton = await screen.findByRole("button", { name: "좋아요 4" });
+  expect(likeButton).toHaveClass("active");
+  expect(AxiosApi.reviewReactionCounts).toHaveBeenCalledTimes(1);
+  expect(AxiosApi.reviewMyReactionGet).not.toHaveBeenCalled();
+});
+
 const comment = (id, content) => ({ commentId: id, userId: 2, nickname: "작성자", content });
 test("댓글 더보기는 ID 중복 없이 기존 순서 뒤에 추가하고 마지막 페이지에서 숨긴다", async () => {
   AxiosApi.reviewComments.mockImplementation((id, page) => Promise.resolve({ data: page === 0
