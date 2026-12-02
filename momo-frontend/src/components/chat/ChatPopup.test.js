@@ -344,7 +344,7 @@ describe("ChatPopup", () => {
     const logoutSocket = MockWebSocket.instances[0];
     await act(async () => { await Promise.resolve(); });
     act(() => logoutSocket.drop());
-    localStorage.removeItem("accessToken");
+    getAccessToken.mockReturnValue(null);
     act(() => window.dispatchEvent(new Event("momo-auth-changed")));
     await act(async () => { jest.advanceTimersByTime(60_000); });
     expect(MockWebSocket.instances).toHaveLength(1);
