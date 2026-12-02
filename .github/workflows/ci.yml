@@ -197,22 +197,35 @@ jobs:
             -H "Authorization: Bearer $JWT_TOKEN" -o /tmp/rag-capabilities.json
           jq -e '.canReindex == false' /tmp/rag-capabilities.json
 
-      - name: Verify Nginx WebSocket upgrade
+      - name: Verify Nginx WebSocket upgrade and reject foreign origins
         run: |
           set +e
-          HEADERS="$(curl --http1.1 --max-time 2 --silent --show-error --dump-header - --output /dev/null \
+          ALLOWED_HEADERS="$(curl --http1.1 --max-time 2 --silent --show-error --dump-header - --output /dev/null \
             -H 'Connection: Upgrade' \
             -H 'Upgrade: websocket' \
             -H 'Sec-WebSocket-Version: 13' \
             -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
             -H 'Origin: http://127.0.0.1:18080' \
             http://127.0.0.1:18080/ws/chat 2>&1)"
-          STATUS=$?
+          ALLOWED_STATUS=$?
+          DENIED_HEADERS="$(curl --http1.1 --silent --show-error --dump-header - --output /dev/null \
+            -H 'Connection: Upgrade' \
+            -H 'Upgrade: websocket' \
+            -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+            -H 'Origin: https://untrusted.example' \
+            http://127.0.0.1:18080/ws/chat 2>&1)"
+          DENIED_STATUS=$?
           set -e
-          printf '%s\n' "$HEADERS"
-          printf '%s' "$HEADERS" | grep -Eqi '^HTTP/1[.][01] 101([[:space:]]|$)'
+
+          printf '%s\\n' "$ALLOWED_HEADERS"
+          printf '%s' "$ALLOWED_HEADERS" | grep -Eqi '^HTTP/1[.][01] 101([[:space:]]|$)'
           # curl exits on the expected open upgraded socket after max-time.
-          test "$STATUS" -eq 0 -o "$STATUS" -eq 28
+          test "$ALLOWED_STATUS" -eq 0 -o "$ALLOWED_STATUS" -eq 28
+
+          printf '%s\\n' "$DENIED_HEADERS"
+          printf '%s' "$DENIED_HEADERS" | grep -Eqi '^HTTP/1[.][01] 403([[:space:]]|$)'
+          test "$DENIED_STATUS" -eq 0
 
       - name: Verify named-volume persistence and database survival after recreation
         run: |
