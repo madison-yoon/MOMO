@@ -5,6 +5,8 @@ import AxiosApi, {
   getAuthSessionVersion,
   isAuthSessionCurrent,
   getAuthSessionMarker,
+  getAccessToken,
+  restoreAuthSession,
 } from "../api/AxiosApi";
 import AnswerView from "../components/rag/AnswerView";
 
