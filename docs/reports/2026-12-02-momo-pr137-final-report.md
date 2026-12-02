@@ -6,9 +6,9 @@
 
 ## 1. 최종 요약
 
-PR #137은 main에 Squash Merge됐다. PR 단계와 병합 후 main 단계의 Backend·Frontend·RAG 테스트, Docker Compose 운영 통합, t3.micro 자원 제한 테스트, Browser E2E, CodeQL 3개 언어 분석이 통과했다. main 커밋 `b86aa25`의 Backend·Frontend·RAG 이미지도 GHCR에 게시됐다.
+PR #137은 `b86aa25`로 main에 Squash Merge됐다. 이후 리뷰 상세의 반응 집계와 사용자 반응 조회를 단일 SQL/API 요청으로 통합하고, 배포 workflow의 EC2 ID 입력 경로를 Repository variable 우선·동명 Secret fallback으로 보강했다. 최종 main 커밋은 `50e1bfd3986b7418e654cb9fe15b5747aee82f6b`이다.
 
-AWS 자동 배포는 실행됐으나 `AWS_EC2_INSTANCE_ID`가 Actions에 빈 값으로 전달돼 사전 검증 단계에서 실패했다. AWS 자격증명 구성과 SSM 호출은 실행되지 않았다. PR 병합 및 이미지 게시 성공과 EC2 운영 배포 성공은 구분해야 한다.
+최종 커밋 `50e1bfd` 기준 Backend·Frontend·RAG 단위 테스트, Docker Compose Production Integration 및 t3.micro RAG 제한 검증, Browser E2E, CodeQL 3개 언어, GHCR 이미지 3종 게시가 모두 성공했다. AWS 자동 배포는 세 Repository 값이 Actions에 비어 있어 사전 검증에서 실패했다. AWS credential 구성과 SSM 호출은 실행되지 않았으므로 EC2 운영 배포는 미완료다.
 
 ## 2. PR #137 작업 범위
 
@@ -47,7 +47,7 @@ PR 최종 SHA `8d3e1cb`에서 Backend Gradle, Frontend Test/Production Build, Py
 
 ## 4. 병합 후 main 검증
 
-main SHA `b86aa25` 기준 다음이 통과했다.
+PR #137 병합 후 main SHA `b86aa25`의 검증에 이어, 최종 main SHA `50e1bfd`에서도 아래 전체 검증이 다시 통과했다.
 
 - Backend Gradle Test 및 executable JAR
 - Frontend 테스트 및 Production Build
@@ -60,17 +60,17 @@ main SHA `b86aa25` 기준 다음이 통과했다.
 
 ## 5. GHCR 이미지 게시
 
-main CI의 단일 게시 Job이 성공했다.
+main CI의 단일 게시 Job이 PR 병합 커밋 `b86aa25`와 후속 최종 커밋 `50e1bfd`에서 각각 성공했다. 최신 이미지 태그는 다음과 같다.
 
-- `ghcr.io/madison-yoon/momo-backend:b86aa253ced065554f7f02cf4d99fdd44c87b786`
-- `ghcr.io/madison-yoon/momo-frontend:b86aa253ced065554f7f02cf4d99fdd44c87b786`
-- `ghcr.io/madison-yoon/momo-rag:b86aa253ced065554f7f02cf4d99fdd44c87b786`
+- `ghcr.io/madison-yoon/momo-backend:50e1bfd3986b7418e654cb9fe15b5747aee82f6b`
+- `ghcr.io/madison-yoon/momo-frontend:50e1bfd3986b7418e654cb9fe15b5747aee82f6b`
+- `ghcr.io/madison-yoon/momo-rag:50e1bfd3986b7418e654cb9fe15b5747aee82f6b`
 
 ## 6. AWS 배포 결과 및 차단 원인
 
-- Deploy run: https://github.com/madison-yoon/MOMO/actions/runs/46841569205
+- 최신 Deploy run: https://github.com/madison-yoon/MOMO/actions/runs/46844449871
 - 실패 단계: `Validate deployment target and commit`
-- Actions 로그: `EC2_INSTANCE_ID`가 빈 값
+- Actions 로그의 빈 값: `EC2_INSTANCE_ID`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
 - 결과: AWS credentials 구성 skipped, SSM SendCommand skipped, SSM 결과 polling skipped
 
 이 실행은 EC2에 접속하지 않았고 운영 서버를 변경하지 않았다. 로컬/EC2 `.env` 파일은 GitHub Actions runner에 자동으로 전달되지 않는다.
@@ -87,7 +87,7 @@ AWS 키 값은 채팅·문서·Git에 기록하지 않는다. IAM 권한은 SSM 
 
 ## 7. 리뷰 상세 중복 API 개선
 
-리뷰 상세 화면에서 반응 집계와 로그인 회원의 반응 상태를 따로 조회하던 흐름을 통합했다. `GET /api/reviews/{reviewId}/reactions`가 집계와 viewer reaction을 하나의 SQL projection으로 반환하고 비회원은 `myReaction=null`을 받는다. 프론트엔드는 별도 `GET /reaction` 호출을 제거했다. Backend 서비스 테스트와 Frontend 화면 테스트를 추가했으며, 이 후속 수정의 CI 결과는 최종 Actions 상태 확인 후 반영한다.
+리뷰 상세 화면에서 반응 집계와 로그인 회원의 반응 상태를 따로 조회하던 흐름을 통합했다. `GET /api/reviews/{reviewId}/reactions`가 집계와 viewer reaction을 하나의 SQL projection으로 반환하고 비회원은 `myReaction=null`을 받는다. 프론트엔드는 별도 `GET /reaction` 호출을 제거했다. Backend 서비스 테스트와 Frontend 화면 테스트를 추가했고, 최종 main SHA `50e1bfd`의 Backend Gradle·Frontend 테스트, Browser E2E, Docker 운영 통합이 모두 성공했다. 운영 실트래픽의 응답시간 전후 측정은 수행하지 않았다.
 
 ## 8. 기존 전달 목록 대비 상태
 
@@ -101,7 +101,7 @@ AWS 키 값은 채팅·문서·Git에 기록하지 않는다. IAM 권한은 SSM 
 | Firebase | 코드 및 단위 테스트/읽기 전용 secret mount 확인. 운영 Storage 실업로드·조회·삭제는 미검증 |
 | WebSocket | CI Nginx handshake 101/403 통과. 실제 운영 사용자 인증 채팅 송수신은 미검증 |
 | Atlas/RAG | Stub/Mock Atlas 및 t3.micro 테스트 통과. 운영 Atlas collection/index 실연동·색인·질의는 미실행 |
-| API 중복/리뷰 성능 | 목록 집계 일괄 조회, 리뷰 상세 reaction 요청 통합. 실제 운영 트래픽 성능 측정은 미실시 |
+| API 중복/리뷰 성능 | 리뷰 상세 reaction 조회를 단일 SQL/API로 통합했고 최신 main CI 통과. 운영 실트래픽 성능 측정은 미실시 |
 | CodeQL 9건 | 코드 수정 및 3개 언어 분석 통과. 기존 Security UI 알림 종료 개수는 마지막 화면 확인 필요 |
 | 중복 이미지 게시 | 단일 GHCR 게시 Job으로 통합, 이미지 3종 게시 성공 |
 | HTTPS 롤백 | 코드·회귀 테스트 수정, CI 통과. 실제 운영 EC2 롤백 리허설은 미실시 |
@@ -129,7 +129,7 @@ git fetch origin --prune
 git status --short --branch
 ```
 
-원격 main은 GitHub에서 이미 업데이트됐으므로 로컬 동기화는 Pull이며 추가 Push는 필요하지 않다. 로컬 변경이 표시되면 먼저 백업/커밋하고 `git reset --hard`로 임의 삭제하지 않는다.
+최종 원격 main HEAD는 `50e1bfd3986b7418e654cb9fe15b5747aee82f6b`이다. GitHub에서 원격 main으로 커밋됐으므로 로컬 동기화는 Pull이며 별도 Push는 필요하지 않다. 로컬 변경이 표시되면 먼저 백업/커밋하고 `git reset --hard`로 임의 삭제하지 않는다.
 
 ## 10. 운영 보호 원칙
 
@@ -137,3 +137,14 @@ git status --short --branch
 - 운영/로컬 `.env`, Firebase JSON, JWT/AWS 키, SSL private key는 Git에 추가하지 않는다.
 - 운영 DB, Flyway history, named volume, cache, poster/chat image volume을 초기화하지 않는다.
 - 새 main SHA 배포 후 실제 HTTPS, OAuth, Firebase, WebSocket, Atlas RAG 및 SSM 결과를 별도 증거로 확인한다.
+
+
+## 11. 최종 main 검증 링크와 배포 차단
+
+- 최종 main Build/Test 및 GHCR 게시: https://github.com/madison-yoon/MOMO/actions/runs/46842804974 — Success
+- 최종 main Browser E2E: https://github.com/madison-yoon/MOMO/actions/runs/46842805015 — Success
+- 최종 main CodeQL: https://github.com/madison-yoon/MOMO/actions/runs/46842804975 — Success
+- 최종 main Pages: https://github.com/madison-yoon/MOMO/actions/runs/46842806022 — Success
+- 최종 main Deploy 시도: https://github.com/madison-yoon/MOMO/actions/runs/46844449871 — Failure (세 Actions 값이 비어 사전 검증에서 중단)
+
+GitHub Code Scanning의 기존 알림 9건이 UI에서 모두 Closed로 바뀌었는지는 이 작업에서 직접 조회할 수 없었다. 코드 수정 및 최신 CodeQL 분석 성공은 확인했으나, 알림 수동 dismiss나 미확인 자동 종료 주장은 하지 않는다.

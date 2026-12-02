@@ -192,3 +192,12 @@ Windows 마운트 권한 문제를 RAM/CPU 제한 완화로 우회하지 않는�
 - GitHub Actions는 로컬/EC2 `.env` 파일을 읽지 않는다. Instance ID는 Repository variable `AWS_EC2_INSTANCE_ID` 또는 동명 secret, AWS 키는 Repository secrets에 등록한다.
 - 배포 재시도 성공 후에만 EC2에서 `git rev-parse HEAD`, `docker compose ps`, HTTPS healthcheck, auth login, WebSocket auth 및 RAG 상태를 확인한다.
 - 운영 DB·named volume·캐시·t3.micro 사양·SSL 인증서·운영 `.env`는 승인 없이 삭제하거나 초기화하지 않는다.
+
+
+## 13. 2026-12-02 최종 main CI 및 AWS 배포 상태
+
+- 최신 main 커밋: `50e1bfd3986b7418e654cb9fe15b5747aee82f6b`.
+- Backend·Frontend·RAG, Docker Compose Production Integration, Flyway/Hibernate validate, Nginx/API/login, WebSocket Origin 101/403, named volume/DB 보존, t3.micro bounded RAG, Browser E2E, CodeQL 3개 언어 및 GHCR 이미지 게시가 성공했다.
+- 최신 AWS Deploy run `46844449871`는 `EC2_INSTANCE_ID`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`가 GitHub Actions에 모두 빈 값으로 들어와 validation 단계에서 실패했다. AWS 인증 및 SSM 명령은 실행되지 않았고 EC2는 변경되지 않았다.
+- `.env`가 로컬 PC나 EC2에 존재해도 GitHub Actions runner는 해당 파일을 읽지 않는다. GitHub Repository variable `AWS_EC2_INSTANCE_ID`와 Repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`를 별도 등록한다.
+- 등록 후 Deploy workflow에서 SSM final status `Success` 및 HTTPS/API/OAuth/Firebase/WebSocket/RAG smoke checks가 성공해야 운영 배포 완료로 처리한다.

@@ -485,16 +485,16 @@ Backend만 기존 deploy+micro+https Compose 조합으로 재생성했다. 최�
 | 항목 | 최신 상태 |
 |---|---|
 | HTTPS 롤백 결함 | PR #137에서 실행 중 Frontend 컨테이너의 443/HTTP 포트 바인딩을 기준으로 롤백 모드를 판별하도록 수정했다. 443·HTTP·컨테이너 미존재 회귀 테스트와 CI가 통과했다. 실제 운영 EC2 롤백 리허설은 아직 수행하지 않았다. |
-| API 중복 호출·리뷰 화면 성능 | 목록 화면은 페이지 단위 요약·포스터 일괄 조회를 사용한다. 리뷰 상세의 반응 수와 현재 회원 반응은 하나의 SQL/API 응답으로 통합하는 후속 수정을 추가했다. 이 추가 수정의 main CI 검증은 별도 결과 확인 대상이며 운영 트래픽 성능 측정은 미실시다. |
+| API 중복 호출·리뷰 화면 성능 | 목록 화면은 페이지 단위 요약·포스터 일괄 조회를 사용한다. 리뷰 상세의 반응 수와 현재 회원 반응을 하나의 SQL/API 요청으로 통합했고 최종 main CI가 통과했다. 운영 트래픽 성능 측정은 미실시다. |
 | CodeQL 보안 경고 9건 | Access Token 메모리 보관, Refresh Token HttpOnly 쿠키, OAuth 저장 데이터 축소, 프로필 식별자 Web Storage 제거, 재발급 CSRF 검증을 적용했다. main의 Java·JavaScript/TypeScript·Python CodeQL 분석은 통과했다. 기존 알림 9건의 자동 종료 건수는 GitHub Security 화면에서 마지막 확인이 필요하며 임의 dismiss하지 않는다. |
-| 이미지 게시·SSM 자동 배포 | 중복 `.github/workflows/docker-publish.yml` 경로를 제거하고 `ci.yml`의 단일 `publish-images` Job으로 통합했다. main 커밋 `b86aa25`의 Backend·Frontend·RAG 이미지 게시가 성공했다. AWS 배포는 EC2 인스턴스 ID가 Actions에 전달되지 않아 검증 단계에서 실패했고 AWS 인증·SSM은 시작되지 않았다. |
+| 이미지 게시·SSM 자동 배포 | 중복 `.github/workflows/docker-publish.yml` 경로를 제거하고 `ci.yml`의 단일 `publish-images` Job으로 통합했다. 최신 main `50e1bfd`의 Backend·Frontend·RAG 이미지 게시까지 성공했다. AWS 배포는 Repository variable/Secrets 세 값이 Actions에 빈 값으로 들어와 사전 검증에서 실패했고 AWS 인증·SSM은 시작되지 않았다. |
 | OAuth 3사 | Kakao/Naver/Google authorize Callback URL 응답 200까지 확인한 기록이 있다. 각 공급자 실계정의 로그인·최초 가입·재로그인은 공급자 콘솔과 운영 자격증명을 이용한 최종 검증이 남아 있다. |
 | Firebase | 서비스 계정 파일 경로·읽기 전용 마운트·이미지 형식/크기 검증 및 코드 테스트는 존재한다. 운영 Firebase Storage 실제 업로드·조회·삭제는 운영 자격증명으로 별도 확인해야 한다. |
 | WebSocket | Docker/Nginx 통합 테스트에서 허용 Origin Upgrade 101, 외부 Origin 거부 403을 검증했다. 운영 로그인 Access Token으로 실제 채팅 송수신·재연결을 끝까지 확인하는 절차는 남아 있다. |
 | Atlas·RAG | Stub/Mock Atlas 테스트와 t3.micro 제한 프로파일 검증은 통과했다. 운영 Atlas URI·DB·Collection·Vector Index 및 OpenAI 키/예산 검증 전에는 `RAG_ENABLED=false`를 유지한다. 운영 색인·질의는 미실행이다. |
 | 운영 지속성 | Metaspace 160 MiB 조정 후 단기 t3.micro 테스트가 통과했다. 장기 메모리 추이, 재부팅/장애 복구, 실제 백업 복원, 다음 SSL 만료 주기의 자동 갱신 실적은 장기 운영 증거가 필요하다. |
 
-GitHub Actions 배포는 저장소 로컬 또는 EC2 내부의 `.env`를 자동으로 읽지 않는다. EC2 인스턴스 ID는 Repository variable `AWS_EC2_INSTANCE_ID`(또는 기존 Repository secret 같은 이름)로 제공하고, `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`는 Repository secrets로 제공한다. 키 값은 채팅·문서·Git에 기록하지 않는다.
+GitHub Actions 배포는 저장소 로컬 또는 EC2 내부의 `.env`를 자동으로 읽지 않는다. 최신 Deploy run `46844449871`에서 `AWS_EC2_INSTANCE_ID`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`가 모두 빈 값으로 확인됐다. EC2 인스턴스 ID는 Repository variable `AWS_EC2_INSTANCE_ID`(또는 동명 Repository secret)로 제공하고, AWS 키는 Repository secrets로 제공해야 한다. 값은 채팅·문서·Git에 기록하지 않는다.
 
 인수인계 후에도 DB·캐시·Volume 삭제, Flyway clean/repair 및 무단 원본 데이터 변경으로 문제를 우회하지 않는다. 실제 `.env`, 인증 JSON, 인증서 개인키, AWS 자격증명 및 PEM은 이 문서와 PR에서 제외한다.
 
@@ -517,3 +517,12 @@ GitHub Actions 배포는 저장소 로컬 또는 EC2 내부의 `.env`를 자동�
 - Cloudflare Worker `momo` Preview는 별도 연동 체크에서 Failed / Not deployed를 반환했다. AWS 배포 파이프라인과 별개이며, Worker 필요 여부를 운영 확인하기 전에 DNS나 도메인 설정을 제거하지 않는다.
 
 운영 배포 완료 표시는 Repository variable/secrets 설정 후 새 Deploy run에서 target validation → AWS credential configuration → SSM command ID → SSM final status `Success` → HTTPS/API/login/WebSocket/RAG smoke checks가 모두 확인된 경우에만 사용한다.
+
+
+## 13. 2026-12-02 최종 main SHA 검증
+
+최종 main SHA `50e1bfd3986b7418e654cb9fe15b5747aee82f6b`에서 다음 CI가 모두 성공했다: Backend Gradle, Frontend Test/Production Build, Python RAG, Docker Compose Production Integration (Flyway/Hibernate validate/Nginx/API/WebSocket/DB volumes/t3.micro RAG), Browser E2E, CodeQL Java/Kotlin·JavaScript/TypeScript·Python, GitHub Pages, GHCR Backend·Frontend·RAG 이미지 게시.
+
+AWS Deploy run `46844449871`는 EC2 ID 및 AWS key 세 값이 GitHub Actions에 제공되지 않아 `Validate deployment target and commit`에서 중단됐다. AWS credentials 설정과 SSM SendCommand는 실행되지 않았으며 EC2에는 접속하지 않았다. 새 배포 완료를 위해 GitHub Settings → Secrets and variables → Actions에 Repository variable `AWS_EC2_INSTANCE_ID`, Repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`를 등록한 후 Deploy workflow를 재실행한다.
+
+CodeQL 3개 언어 분석은 성공했다. 다만 GitHub Security → Code scanning에 남아 있는 기존 9개 개별 알림이 모두 자동으로 Closed 상태인지 별도 UI 확인이 필요하다. 알림을 임의로 dismiss하지 않는다.
