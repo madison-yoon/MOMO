@@ -35,7 +35,7 @@ class RefreshCookieCsrfTest {
 
     @Test
     void refreshRequiresDoubleSubmitCsrfToken() throws Exception {
-        var result = mvc.perform(post("/api/auth/reissue")
+        var result = mvc.perform(post("/api/auth/reissue").secure(true)
                         .cookie(new Cookie("momo_refresh", "test-refresh")))
                 .andReturn();
         org.junit.jupiter.api.Assertions.assertEquals(403, result.getResponse().getStatus(),
@@ -46,7 +46,7 @@ class RefreshCookieCsrfTest {
 
     @Test
     void csrfTokenCookieAndHeaderAllowRefreshWithoutReturningRefreshTokenInJson() throws Exception {
-        var csrfResponse = mvc.perform(get("/api/auth/csrf"))
+        var csrfResponse = mvc.perform(get("/api/auth/csrf").secure(true))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty())
                 .andReturn();
@@ -64,7 +64,7 @@ class RefreshCookieCsrfTest {
 
         when(refresh.reissue("test-refresh")).thenReturn(new TokenRefreshResponse("new-access", "rotated-refresh"));
 
-        mvc.perform(post("/api/auth/reissue")
+        mvc.perform(post("/api/auth/reissue").secure(true)
                         .cookie(new Cookie("momo_refresh", "test-refresh"), new Cookie("XSRF-TOKEN", csrfToken))
                         .header("X-XSRF-TOKEN", csrfToken))
                 .andExpect(status().isOk())
