@@ -109,9 +109,28 @@ LAST_GOOD_RAG_ENABLED="${LAST_GOOD_RAG_ENABLED:-$RAG_ENABLED}"
 LAST_GOOD_RAG_ENGINE="${LAST_GOOD_RAG_ENGINE:-$RAG_ENGINE}"
 LAST_GOOD_HTTPS_ENABLED="${LAST_GOOD_HTTPS_ENABLED:-$HTTPS_ENABLED}"
 
-if [[ ! "$PUBLIC_URL" =~ ^https?://[^[:space:]]+$ ]]; then
-  echo ".env의 MOMO_PUBLIC_URL에 유효한 http:// 또는 https:// 주소를 설정해야 합니다." >&2
-  exit 1
+case "$HTTPS_ENABLED" in
+  true|false) ;;
+  *)
+    echo ".env의 MOMO_HTTPS_ENABLED는 true 또는 false만 허용합니다." >&2
+    exit 1
+    ;;
+esac
+
+if [[ "$HTTPS_ENABLED" == "true" ]]; then
+  if [[ -z "$DOMAIN" || ! "$PUBLIC_URL" =~ ^https://[^[:space:]]+$ ]]; then
+    echo "HTTPS 운영 배포에서는 MOMO_DOMAIN과 https:// 도메인 주소가 필요합니다." >&2
+    exit 1
+  fi
+  if [[ "$PUBLIC_URL" != "https://$DOMAIN" && "$PUBLIC_URL" != "https://$DOMAIN/" ]]; then
+    echo "HTTPS 운영 공개 주소는 https://MOMO_DOMAIN과 일치해야 합니다." >&2
+    exit 1
+  fi
+else
+  if [[ ! "$PUBLIC_URL" =~ ^https?://[^[:space:]]+$ ]]; then
+    echo ".env의 MOMO_PUBLIC_URL에 유효한 http:// 또는 https:// 주소를 설정해야 합니다." >&2
+    exit 1
+  fi
 fi
 if [[ -n "$CURRENT_SHA" && ! "$CURRENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
   echo "배포 상태 파일의 CURRENT_SHA 형식이 올바르지 않습니다." >&2
