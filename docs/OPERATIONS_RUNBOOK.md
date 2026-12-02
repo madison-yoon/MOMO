@@ -66,7 +66,7 @@ docker volume ls
 3. 모든 검증이 성공해야 별도 권한의 `publish-images` Job이 같은 커밋 SHA로 GHCR 이미지 3개를 한 번 게시한다. 이 Job은 CI workflow 완료 전에 끝나므로 Deploy workflow가 이미지 게시보다 먼저 시작되지 않는다.
 4. 이미지 게시를 포함한 CI workflow가 성공으로 끝나면 Deploy workflow가 시드니 EC2에 SSM 명령을 전달한다.
 5. EC2는 해당 SHA로 저장소를 전환한 뒤 `server/scripts/deploy.sh <SHA>`를 실행한다. GitHub Actions는 SSM 최종 실행 결과까지 확인한다.
-5. 배포가 실패하면 Actions 로그와 SSM 표준 출력/오류를 확인한다. 배포 스크립트가 애플리케이션 롤백을 수행했는지, DB 마이그레이션 상태가 어떤지 별도로 확인한다.
+6. 배포가 실패하면 Actions 로그와 SSM 표준 출력/오류를 확인한다. 배포 스크립트가 애플리케이션 롤백을 수행했는지, DB 마이그레이션 상태가 어떤지 별도로 확인한다.
 
 긴급 수동 배포만 다음 명령을 사용한다.
 
