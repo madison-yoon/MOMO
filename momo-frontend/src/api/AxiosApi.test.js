@@ -90,6 +90,7 @@ describe("AxiosApi authentication interceptors", () => {
     const firstRefresh = responseErrorInterceptor(
       unauthorizedError(firstRequest),
     );
+    await Promise.resolve();
 
     // 로그아웃 후 다른 계정으로 로그인해 새로운 재발급을 시작한다.
     clearAuthSession();
@@ -99,6 +100,7 @@ describe("AxiosApi authentication interceptors", () => {
     const secondRefresh = responseErrorInterceptor(
       unauthorizedError(secondRequest),
     );
+    await Promise.resolve();
 
     // 이전 세션의 응답은 새 토큰을 저장하지 못해야 한다.
     pending[0].resolve({
@@ -117,6 +119,7 @@ describe("AxiosApi authentication interceptors", () => {
     const thirdRefresh = responseErrorInterceptor(
       unauthorizedError(thirdRequest),
     );
+    await Promise.resolve();
 
     expect(axios.post).toHaveBeenCalledTimes(2);
 
