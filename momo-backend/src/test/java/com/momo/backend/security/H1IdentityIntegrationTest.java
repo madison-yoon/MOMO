@@ -106,7 +106,7 @@ class H1IdentityIntegrationTest {
   var loginRequest = new com.momo.backend.dto.auth.LoginRequest();
   org.springframework.test.util.ReflectionTestUtils.setField(loginRequest, "loginId", "owner-login");
   org.springframework.test.util.ReflectionTestUtils.setField(loginRequest, "password", "TestPassword1!");
-  var loginResponse = controller.login(loginRequest).getBody();
+  var loginResponse = controller.login(loginRequest, new MockHttpServletRequest()).getBody();
   assertNotNull(loginResponse);
   assertEquals(id, tokens.getUserId(loginResponse.accessToken()));
   var renewed = controller.reissue(new com.momo.backend.dto.auth.TokenRefreshRequest(loginResponse.refreshToken())).getBody();
@@ -115,10 +115,12 @@ class H1IdentityIntegrationTest {
   assertEquals(id, tokens.getUserId(renewed.refreshToken()));
   var json = new tools.jackson.databind.ObjectMapper();
   var loginJson = json.readTree(json.writeValueAsString(loginResponse));
-  for (String field : java.util.List.of("userId", "loginId", "nickname", "profileImage", "accessToken", "refreshToken", "tokenType")) assertTrue(loginJson.has(field));
+  for (String field : java.util.List.of("userId", "loginId", "nickname", "profileImage", "accessToken", "tokenType")) assertTrue(loginJson.has(field));
+  assertFalse(loginJson.has("refreshToken"));
   assertEquals("owner-login", loginJson.path("loginId").asString());
   var refreshJson = json.readTree(json.writeValueAsString(renewed));
-  for (String field : java.util.List.of("accessToken", "refreshToken", "tokenType")) assertTrue(refreshJson.has(field));
+  for (String field : java.util.List.of("accessToken", "tokenType")) assertTrue(refreshJson.has(field));
+  assertFalse(refreshJson.has("refreshToken"));
   assertEquals("Bearer", refreshJson.path("tokenType").asString());
  }
 
