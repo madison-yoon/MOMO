@@ -2,7 +2,7 @@
 
 ## 1. 목표 구성
 
-- AWS 리전: 서울(ap-northeast-2)
+- AWS 리전: 시드니(ap-southeast-2)
 - OS: Ubuntu Server 24.04 LTS, x86_64
 - EC2 선택: **t3.micro(2 vCPU / 1 GiB) 고정**, gp3 30 GiB. 다른 인스턴스 유형으로 변경하지 않는다.
 - t3.micro micro 프로파일은 Spring Boot·MySQL·Nginx와 선택적 FastAPI RAG를 함께 실행할 수 있도록 메모리·CPU·동시성 상한을 둔다.
@@ -150,15 +150,56 @@ RAG를 끄면 배포 스크립트가 기존 RAG 컨테이너를 정리한다. �
 
 카카오/네이버/Google OAuth redirect URI는 도메인 및 HTTPS를 설정한 뒤 각 제공자 콘솔과 .env를 동일하게 갱신한다. 공인 IP HTTP 환경에서는 소셜 로그인이 제공자 정책에 의해 거절될 수 있다.
 
-## 5. 이미지 레지스트리(GHCR)
+## 5. GitHub Actions CI/CD 및 이미지 레지스트리
 
-PR #98 → #99 → #100 → #101은 순서대로 연결된 변경이다. 각 PR의 CI가 통과한 뒤 순서대로 병합해야 main에 이미지 게시 워크플로가 활성화된다. PR #100의 게시 워크플로는 main 브랜치의 MOMO Build and Test가 성공한 후 세 이미지를 SHA 태그로 게시한다.
+배포는 `madison-yoon/MOMO` 저장소의 GitHub Actions가 수행한다.
 
-GitHub Container Registry 패키지는 저장소 공개 여부와 별개로 비공개일 수 있다. EC2에서 이미지 pull 전에 패키지 3개(momo-backend, momo-frontend, momo-rag)의 공개 여부를 확인한다.
-- 공개 패키지: 인증 없이 pull 가능
-- 비공개 패키지: read:packages 권한만 가진 토큰으로 서버에서 docker login ghcr.io를 실행한다. 토큰은 .env, 셸 기록, Git, 채팅에 저장하지 않는다.
+1. PR에서는 Backend Gradle, Python RAG, Frontend, Docker Compose 통합·마이크로 프로파일 검증만 실행한다. PR과 feature 브랜치에서는 GHCR에 이미지를 게시하거나 AWS 배포를 실행하지 않는다.
+2. `main`에 push되면 동일한 CI 검증을 모두 통과한 뒤 Backend, Frontend, RAG 이미지를 GHCR에 게시한다.
+3. 이미지 태그는 해당 main 커밋의 40자리 SHA로 고정한다.
+   - `ghcr.io/madison-yoon/momo-backend:<SHA>`
+   - `ghcr.io/madison-yoon/momo-frontend:<SHA>`
+   - `ghcr.io/madison-yoon/momo-rag:<SHA>`
+4. 이미지 게시까지 성공한 CI workflow가 완료되면 Deploy workflow가 같은 SHA를 AWS Systems Manager(SSM)로 EC2에 전달한다.
+5. EC2는 `/opt/momo` 저장소를 해당 SHA로 전환하고 기존 `server/scripts/deploy.sh`를 실행한다. 스크립트의 MySQL 사전검사, Flyway, Hibernate validate, Compose healthcheck, Nginx/API smoke test 및 실패 시 이전 성공 SHA 복구를 유지한다.
+6. GitHub Actions는 SSM 명령이 접수된 것으로 성공 처리하지 않는다. SSM 최종 상태가 `Success`여야 배포 Job이 성공한다.
 
-이미지 태그는 main 테스트가 성공한 커밋의 40자리 SHA를 사용한다. release 태그 대신 SHA 태그를 배포에 사용한다.
+### GitHub Actions Secrets
+
+GitHub 저장소 Settings → Secrets and variables → Actions → Repository secrets에 아래 값을 등록한다.
+
+| Secret 이름 | 값 |
+|---|---|
+| `AWS_ACCESS_KEY_ID` | 팀에서 공동으로 사용하는 IAM Access Key ID |
+| `AWS_SECRET_ACCESS_KEY` | 해당 IAM Secret Access Key |
+| `AWS_EC2_INSTANCE_ID` | 시드니 리전 EC2 인스턴스 ID |
+
+AWS 리전은 워크플로에 `ap-southeast-2`로 고정되어 있다. Access Key는 AWS 계정 루트 키가 아니라 배포에 필요한 권한을 부여한 IAM 사용자 키를 사용한다. 키 값은 저장소 파일, 코드, 일반 Variables에 넣지 않는다.
+
+### IAM 권한과 EC2 사전 조건
+
+Access Key의 IAM 사용자에는 아래 권한이 필요하다. 리소스 ARN의 `ACCOUNT_ID`와 `INSTANCE_ID`는 팀원 AWS 계정의 실제 값으로 바꾼다.
+
+- `ssm:SendCommand`: `AWS-RunShellScript` 문서 및 지정 EC2 인스턴스 대상
+- `ssm:GetCommandInvocation`: 실행 결과 조회
+
+EC2에는 SSM Agent가 설치·온라인 상태여야 하며, EC2 Instance Profile에 `AmazonSSMManagedInstanceCore` 권한이 연결되어야 한다. 보안 그룹에 SSH 인바운드 규칙을 추가하지 않아도 SSM 연결은 가능하다. 단, 인스턴스에서 SSM 서비스로 나가는 HTTPS 통신이 가능해야 한다.
+
+EC2 최초 구성은 다음 조건을 충족해야 한다.
+
+- 저장소가 `/opt/momo`에 clone되어 있고 해당 디렉터리 소유자가 Docker 실행 권한을 가진 운영 사용자여야 한다.
+- 운영 `.env`, Firebase 서비스 계정 JSON, Swap 및 Docker Compose가 사전에 준비되어 있어야 한다.
+- 운영 `.env`와 인증 파일은 Git 추적 대상이 아니어야 한다. 배포 시 Git checkout/reset을 수행해도 유지되어야 한다.
+- EC2가 비공개 GHCR 패키지를 pull한다면 EC2에 `read:packages` 권한이 있는 GHCR 인증을 미리 구성한다. AWS Access Key는 GHCR 인증을 대체하지 않는다. 공개 패키지는 별도 로그인 없이 pull할 수 있다.
+
+### 운영·장애 대응
+
+- 일반 배포는 main push로 자동 실행한다. 커밋 SHA를 .env에 직접 기록하거나 수동으로 이미지 태그를 변경하지 않는다.
+- 수동 긴급 배포는 EC2에서 `bash server/scripts/deploy.sh <40자리-main-commit-sha>`를 사용한다.
+- 애플리케이션 롤백은 `bash server/scripts/rollback.sh`를 사용한다.
+- 배포 동시 실행은 GitHub Actions concurrency와 서버 배포 잠금으로 직렬화한다.
+- 데이터베이스 마이그레이션은 자동 down-migration이 아니다. 애플리케이션 롤백이 DB 변경까지 되돌린다고 가정하지 않는다.
+
 
 ## 6. 기존 로컬 DB 이전 및 Flyway
 
