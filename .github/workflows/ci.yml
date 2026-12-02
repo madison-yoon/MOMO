@@ -218,12 +218,12 @@ jobs:
           DENIED_STATUS=$?
           set -e
 
-          printf '%s\\n' "$ALLOWED_HEADERS"
+          printf '%s\n' "$ALLOWED_HEADERS"
           printf '%s' "$ALLOWED_HEADERS" | grep -Eqi '^HTTP/1[.][01] 101([[:space:]]|$)'
           # curl exits on the expected open upgraded socket after max-time.
           test "$ALLOWED_STATUS" -eq 0 -o "$ALLOWED_STATUS" -eq 28
 
-          printf '%s\\n' "$DENIED_HEADERS"
+          printf '%s\n' "$DENIED_HEADERS"
           printf '%s' "$DENIED_HEADERS" | grep -Eqi '^HTTP/1[.][01] 403([[:space:]]|$)'
           test "$DENIED_STATUS" -eq 0
 
