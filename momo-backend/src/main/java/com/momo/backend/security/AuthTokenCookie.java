@@ -15,7 +15,7 @@ public final class AuthTokenCookie {
                 .httpOnly(true)
                 .secure(secure)
                 .sameSite("Lax")
-                .path("/api/auth")
+                .path("/api/auth/reissue")
                 .maxAge(Duration.ofMillis(maxAgeMillis))
                 .build();
     }
@@ -25,7 +25,7 @@ public final class AuthTokenCookie {
                 .httpOnly(true)
                 .secure(secure)
                 .sameSite("Lax")
-                .path("/api/auth")
+                .path("/api/auth/reissue")
                 .maxAge(Duration.ZERO)
                 .build();
     }
