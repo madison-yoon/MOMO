@@ -13,6 +13,7 @@ const setViewport = (width, height) => {
 jest.mock("../../api/AxiosApi", () => ({
   __esModule: true,
   getAccessToken: jest.fn(),
+  restoreAuthSession: jest.fn().mockResolvedValue(true),
   default: {
     memberMe: jest.fn(),
     chatImageUpload: jest.fn(),
