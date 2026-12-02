@@ -435,6 +435,12 @@ HTTPS Healthcheck의 `--no-check-certificate`는 컨테이너 내부 `127.0.0.1`
 
 `certbot.timer`의 enabled·active 상태와 webroot 갱신 설정을 확인했다. 서버 전용 `/etc/letsencrypt/renewal-hooks/deploy/momo-nginx.sh`는 대상 인증서의 갱신 후 실제 개인키 파일에 Nginx UID 101의 읽기 ACL을 적용하고, `nginx -t` 성공 후 `momo-frontend-1`을 reload한다. 이 훅과 timer는 호스트 설정이므로 이 PR의 네 파일만으로 새 서버에 자동 설치되지 않는다. 인증서·개인키·DuckDNS 토큰은 Git에 넣지 않는다. 실제 다음 만료 주기의 자동 갱신 성공은 아직 미검증이다.
 
+### Nginx same-origin과 WebSocket Origin 정책
+
+현재 Docker·AWS 운영은 브라우저가 Nginx 단일 공개 주소로 접속하므로 HTTP API CORS 허용 목록은 비워 둔다. IDE에서 React 개발 서버와 Backend를 직접 실행할 때만 `MOMO_CORS_ALLOWED_ORIGINS`에 React 개발 Origin을 지정한다.
+
+WebSocket은 handshake에 브라우저 `Origin`이 포함되므로 API CORS와 별도 허용 목록을 사용한다. Docker Compose는 `MOMO_WEBSOCKET_ALLOWED_ORIGINS`를 `MOMO_PUBLIC_URL`에서 파생한다. AWS에서는 `MOMO_PUBLIC_URL=https://<도메인>`을 지정하면 해당 HTTPS Origin만 허용한다. 이를 통해 API CORS를 열지 않으면서 동일 출처 Nginx WebSocket Upgrade를 허용한다.
+
 ### OAuth·CORS 운영 수정 및 검증 경계
 
 운영 `.env`의 CORS 도메인 오타와 과거 IP/HTTP Callback 세 개만 수정하고 Backend만 재생성했다. 로컬 `.env`와 인증정보는 변경하지 않았다.
