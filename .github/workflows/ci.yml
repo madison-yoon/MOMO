@@ -127,6 +127,7 @@ jobs:
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.https.yml config --quiet
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.validation.yml config --quiet
           docker compose --env-file .env -f docker-compose.deploy.yml -f docker-compose.integration.yml -f docker-compose.micro.yml config --quiet
+          bash server/scripts/test-deploy-helpers.sh
           bash -n server/scripts/*.sh
           sh -n server/scripts/mysql-healthcheck.sh
           sh -n server/scripts/mysql-baseline-check.sh
