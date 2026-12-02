@@ -109,13 +109,22 @@ public class AuthController {
                                                         AuthTokenCookie.clear(request.isSecure()).toString())
                                         .build();
                 }
-                TokenRefreshResponse response = refreshTokenService.reissue(refreshToken);
-                return ResponseEntity.ok()
-                                .cacheControl(org.springframework.http.CacheControl.noStore())
-                                .header(org.springframework.http.HttpHeaders.SET_COOKIE,
-                                                AuthTokenCookie.issue(response.refreshToken(), request.isSecure(),
-                                                                refreshTokenTtlMillis).toString())
-                                .body(response);
+                try {
+                        TokenRefreshResponse response = refreshTokenService.reissue(refreshToken);
+                        return ResponseEntity.ok()
+                                        .cacheControl(org.springframework.http.CacheControl.noStore())
+                                        .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                                                        AuthTokenCookie.issue(response.refreshToken(), request.isSecure(),
+                                                                        refreshTokenTtlMillis).toString())
+                                        .body(response);
+                } catch (com.momo.backend.exception.CustomException error) {
+                        if (!"UNAUTHORIZED".equals(error.getCode())) throw error;
+                        // 만료·폐기된 Refresh Token은 브라우저 쿠키에서도 제거한다.
+                        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                                        .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                                                        AuthTokenCookie.clear(request.isSecure()).toString())
+                                        .build();
+                }
         }
 
         // 서비스 단위 테스트에서 사용하는 내부 헬퍼이며 HTTP 엔드포인트는 쿠키만 받는다.
