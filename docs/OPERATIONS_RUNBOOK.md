@@ -163,22 +163,23 @@ MySQL 설정 파일이 world-writable이면 MySQL이 파일을 무시할 수 있
 Windows 마운트 권한 문제를 RAM/CPU 제한 완화로 우회하지 않는다.
 
 
-## 11. 2026-12-02 알려진 HTTPS 롤백 결함 및 인수인계
+## 11. 2026-12-02 HTTPS 롤백 모드 정합성
 
-현재 운영 상태·이미지 SHA·최소 검증·미완료 작업은 [AWS 최초 운영 기록](AWS_DEPLOYMENT.md#11-2026-12-02-aws-최초-운영-및-인수인계-기록)을 기준으로 읽는다. 일반 배포 가이드의 자동 복구 설명을 현재 서버의 HTTPS 복구 보장으로 해석하지 않는다.
+현재 운영 인수인계에서 확인된 불일치(실제 HTTPS 서비스 중 `server/scripts/.deploy-state`의 `CURRENT_HTTPS_ENABLED=false`)를 고려해 배포 스크립트는 롤백 모드를 상태 파일만으로 결정하지 않는다.
 
-### 확인된 불일치와 코드상 위험
+- 배포 시작 시 Docker Compose 프로젝트 `momo`의 실행/존재하는 `frontend` 컨테이너를 조회한다.
+- 실제 컨테이너의 `8443/tcp → host 443` 바인딩이 확인되면 마지막 정상 실행 모드를 HTTPS로 판정한다.
+- HTTPS 바인딩이 없고 `8080/tcp`의 호스트 포트 바인딩이 확인되면 HTTP로 판정한다.
+- 컨테이너 또는 지원하는 포트 바인딩을 찾을 수 없으면 추정하지 않고 기존 상태 파일 값을 유지한다.
+- 상태 파일과 실제 포트 구성이 다르면 배포 로그에 불일치를 기록하고, `restore_last_good()`는 확인된 실제 실행 모드로 Compose override를 구성한다.
+- 대상 버전 배포가 성공하면 `CURRENT_HTTPS_ENABLED`를 새 배포 설정으로 다시 기록한다.
 
-- 현재 실행은 HTTPS지만 `server/scripts/.deploy-state`의 `CURRENT_HTTPS_ENABLED=false`가 남아 있다. 수동 운영 수정 이후 성공 배포 기록이 갱신되지 않은 상태다.
-- `deploy.sh`의 `restore_last_good()`는 이전 HTTPS 플래그로 Compose 파일 목록을 다시 구성한다. 상태가 false이면 HTTPS override를 제외하여 인증서 마운트·443 포트·HTTPS Healthcheck가 빠질 수 있다.
-- 반면 `NGINX_CONFIG_FILE`은 현재 운영 `.env`의 HTTPS 설정을 계속 참조한다. 이 경우 인증서가 없는 컨테이너에 HTTPS Nginx 설정이 전달되어 복구 기동이 실패할 수 있다. 반대 방향의 HTTP/HTTPS 전환에서도 현재 파일·주소와 이전 모드가 함께 복구되는지 확인해야 한다.
-- `PREVIOUS_SHA`가 비어 있어 현재 `rollback.sh`는 이전 성공 SHA로의 수동 롤백을 거부한다. 이전 성공 버전이 확보되지 않은 상태에서 자동 롤백 가능하다고 안내하지 않는다.
-- 위 위험은 실제 상태 파일과 스크립트 분기 대조에 근거한다. 운영 장애를 유발하는 롤백 재현은 수행하지 않았고, 이번 PR에서는 스크립트나 상태 파일을 수정하지 않는다.
+`server/scripts/test-deploy-helpers.sh`는 HTTPS(443), HTTP 포트, 컨테이너 미존재 세 경우를 회귀 검증하며 CI에서 실행한다. 이는 실제 운영 서버의 상태 파일을 수정하거나 서비스를 재기동하지 않는 단위 검증이다.
 
-### 후속 조치 원칙
+### 롤백의 남은 전제
 
-다음 배포 담당자는 배포 전 실제 실행 이미지, HTTPS 모드, Nginx 설정 경로, 인증서/webroot 마운트, 포트, Healthcheck를 함께 기록하고 복구 계획을 승인받는다. 상태 파일 플래그만 무조건 true로 덮어써 문제를 감추지 않는다. HTTPS 관련 상태와 설정을 일관되게 복구하도록 스크립트 개선 및 격리 검증이 필요하다.
+- `PREVIOUS_SHA`가 비어 있는 최초 성공 배포 상태에서는 수동 롤백을 수행할 수 없다. 서로 다른 두 개의 정상 배포가 성공한 뒤에 이전 SHA가 기록된다.
+- 애플리케이션 이미지 롤백은 Flyway DB 마이그레이션을 역으로 되돌리지 않는다. 운영 DB, named volume, 인증서 및 .env는 애플리케이션 이미지와 별도로 보존한다.
+- 실제 EC2에서의 롤백 성공은 운영 배포 후의 실행 결과로만 확인할 수 있다. CI 단위 테스트 통과를 운영 롤백 리허설 완료로 간주하지 않는다.
 
-승인된 서버 작업 시에는 기존 `docker-compose.deploy.yml` + `docker-compose.micro.yml` + `docker-compose.https.yml` 조합과 `.env`를 함께 유지한다. 인증서 `/etc/letsencrypt` 읽기 전용 마운트, 호스트 certbot 갱신 훅 및 Nginx reload 절차를 빠뜨리지 않는다. `--initialize-empty-db`는 이미 데이터가 있는 운영 DB에서 다시 실행하지 않는다. 운영 DB/Flyway/Volume은 애플리케이션 이미지 롤백과 별도로 보존한다.
-
-Metaspace의 소스 기준은 `docker-compose.micro.yml`의 160m이며 컨테이너 416 MiB·Heap 128 MiB는 그대로다. 적용 후 짧은 관측에서 정상이어도 장기 안정성을 보장하지 않는다. 다음 배포는 본 PR 반영 이후 별도 승인 작업으로 진행하며, 이번 인수인계 PR 생성 자체는 운영 배포가 아니다.
+운영 배포는 Sydney `ap-southeast-2`, 기존 `t3.micro` 사양과 기존 HTTPS 설정을 유지한다. `/etc/letsencrypt` 읽기 전용 마운트, certbot 갱신 훅, Nginx reload 절차를 임의로 제거하지 않는다. `--initialize-empty-db`는 이미 데이터가 존재하는 운영 DB에서 다시 실행하지 않는다.
