@@ -59,6 +59,12 @@ docker volume ls
 
 정리되지 않은 컨테이너·이미지·볼륨을 무조건 prune하지 않는다. 특히 운영 MySQL, 포스터, 채팅 이미지 볼륨은 서비스 데이터다.
 
+## API CORS와 WebSocket Origin
+
+- Docker/AWS: 브라우저는 Nginx와 같은 출처로 통신하므로 `MOMO_CORS_ALLOWED_ORIGINS`는 비워 둔다.
+- IDE 분리 실행: React 개발 서버가 Backend에 직접 호출할 때만 React 주소를 CORS 허용 목록에 넣는다.
+- WebSocket: `MOMO_WEBSOCKET_ALLOWED_ORIGINS`는 별도 설정이며 Docker Compose에서 `MOMO_PUBLIC_URL`을 기준으로 적용한다. 운영 HTTPS에서는 공개 도메인만 허용한다.
+
 ## 4. 배포
 
 1. PR에서 CI가 통과한 변경을 main에 반영한다.
