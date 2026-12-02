@@ -21,12 +21,6 @@ function Profile() {
   const [reviewCount, setReviewCount] = useState(null);
   const [likedReviewCount, setLikedReviewCount] = useState(null);
 
-  // 브라우저에 저장된 회원 정보 불러오기
-  useEffect(() => {
-    setUserId(localStorage.getItem("username") || "");
-    setNickname(localStorage.getItem("nickname") || "");
-  }, []);
-
   // 관심 영화 등록 및 해제 상태 감지
   useEffect(() => {
     const updateFavorites = (event) => {
@@ -52,8 +46,8 @@ function Profile() {
         if (controller.signal.aborted) return;
 
         // 캐시된 표시값보다 현재 회원 조회의 실제 값을 우선해 빈 이메일·오래된 닉네임을 피한다.
-        setUserId(response.data.loginId ?? localStorage.getItem("username") ?? "");
-        setNickname(response.data.nickname ?? localStorage.getItem("nickname") ?? "");
+        setUserId(response.data.loginId || "");
+        setNickname(response.data.nickname || "");
         // 이메일이 응답에 없을 때 계정 구분 없는 로컬 값을 노출하지 않는다.
         setEmail(response.data.email || "");
         setProvider(response.data.provider || "LOCAL");
