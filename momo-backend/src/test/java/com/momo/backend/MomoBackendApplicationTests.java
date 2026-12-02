@@ -264,14 +264,14 @@ class MomoBackendApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
 
-        MvcResult csrfResult = mockMvc.perform(get("/api/auth/csrf"))
+        MvcResult csrfResult = mockMvc.perform(get("/api/auth/csrf").secure(true))
                 .andExpect(status().isOk())
                 .andReturn();
         String csrfToken = objectMapper.readTree(csrfResult.getResponse().getContentAsString())
                 .path("token").asString("");
         assertTrue(!csrfToken.isBlank());
 
-        MvcResult refreshResult = mockMvc.perform(post("/api/auth/reissue")
+        MvcResult refreshResult = mockMvc.perform(post("/api/auth/reissue").secure(true)
                         .cookie(new Cookie("momo_refresh", refreshToken), new Cookie("XSRF-TOKEN", csrfToken))
                         .header("X-XSRF-TOKEN", csrfToken))
                 .andExpect(status().isOk())
@@ -288,7 +288,7 @@ class MomoBackendApplicationTests {
                         .header("Authorization", "Bearer " + newAccessToken))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(post("/api/auth/reissue")
+        mockMvc.perform(post("/api/auth/reissue").secure(true)
                         .cookie(new Cookie("momo_refresh", newRefreshToken), new Cookie("XSRF-TOKEN", csrfToken))
                         .header("X-XSRF-TOKEN", csrfToken))
                 .andExpect(status().isUnauthorized());
