@@ -91,15 +91,10 @@ function ProfileEdit() {
 
         if (!active) return;
 
-        // 서버 회원정보를 우선 사용하고 기존 로컬 값은 누락 필드의 임시 대체값으로만 사용한다.
-        setUserId(
-          user.loginId ||
-            user.username ||
-            localStorage.getItem("username") ||
-            "",
-        );
+        // 회원 식별자와 닉네임은 서버 응답에서만 가져오고 브라우저 저장소에 복제하지 않는다.
+        setUserId(user.loginId || user.username || "");
         setProfileUserId(user.userId || null);
-        setNickname(user.nickname || localStorage.getItem("nickname") || "");
+        setNickname(user.nickname || "");
         // 계정 전환 시 이전 회원의 로컬 이메일을 사용하지 않는다.
         setEmail(user.email || "");
         setProvider(user.provider || "LOCAL");
@@ -509,9 +504,6 @@ function ProfileEdit() {
         currentPassword: isPasswordChange ? currentPassword : null,
         newPassword: isPasswordChange ? newPassword : null,
       });
-
-      // 수정 성공 후 로컬 정보 갱신
-      localStorage.setItem("nickname", nickname.trim());
 
       alert("프로필 정보가 수정되었습니다.");
 
