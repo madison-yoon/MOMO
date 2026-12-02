@@ -20,7 +20,7 @@ public class ChatWebSocketConfig implements WebSocketConfigurer {
 
     public ChatWebSocketConfig(
             ChatWebSocketHandler chatWebSocketHandler,
-            @Value("${momo.cors.allowed-origins:http://localhost:3000,http://192.168.0.166:3000}") String origins) {
+            @Value("${momo.websocket.allowed-origins:${momo.cors.allowed-origins:http://localhost:3000,http://192.168.0.166:3000}}") String origins) {
         this.chatWebSocketHandler = chatWebSocketHandler;
         this.allowedOrigins = Arrays.stream(origins.split(","))
                 .map(origin -> origin.trim())
