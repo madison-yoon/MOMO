@@ -1,6 +1,7 @@
 package com.momo.backend.controller;
 
 import com.momo.backend.dto.review.ReviewResponse;
+import com.momo.backend.dto.review.ReviewReactionSummaryResponse;
 import org.springframework.data.domain.Page;
 import com.momo.backend.service.ReviewReactionService;
 import lombok.RequiredArgsConstructor;
@@ -9,8 +10,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import com.momo.backend.security.MemberPrincipal;
 import org.springframework.web.bind.annotation.*;
-import java.util.Map;
-import java.util.HashMap;
 
 @RestController
 @RequestMapping("/api/reviews")
@@ -62,21 +61,16 @@ public class ReviewReactionController {
         );
     }
 
-    // 특정 리뷰의 좋아요/싫어요 개수 조회
+    // 반응 수와 로그인 사용자의 반응 상태를 한 번의 요청·집계 쿼리로 조회한다.
     @GetMapping("/{reviewId}/reactions")
-    public ResponseEntity<Map<String, Long>> getReactionCounts(
-            @PathVariable Long reviewId) {
+    public ResponseEntity<ReviewReactionSummaryResponse> getReactionCounts(
+            @PathVariable Long reviewId,
+            Authentication authentication) {
 
-        // Service에서 좋아요와 싫어요 개수 조회
-        long[] counts = reactionService.getReactionCounts(reviewId);
-
-        // 조회한 결과를 JSON 형태로 반환
-        Map<String, Long> response = new HashMap<>();
-        response.put("reviewId", reviewId);
-        response.put("likeCount", counts[0]);
-        response.put("dislikeCount", counts[1]);
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(reactionService.getReactionSummary(
+                reviewId,
+                MemberPrincipal.optionalUserId(authentication)
+        ));
     }
 
     // 로그인한 회원이 좋아요한 리뷰 목록 조회
