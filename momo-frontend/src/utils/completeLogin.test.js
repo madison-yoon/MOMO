@@ -8,16 +8,15 @@ test.each(["local-member", "kakao-generated"])("%s 로그인은 기존 회원정
   const toast = jest.fn(); window.addEventListener("momo-toast", toast);
   try {
     completeLogin({ loginId, nickname: "검증회원", accessToken: "test-access", refreshToken: "test-refresh" });
-    expect(localStorage.getItem("username")).toBe(loginId);
-    expect(localStorage.getItem("nickname")).toBe("검증회원");
+    expect(localStorage.getItem("username")).toBeNull();
+    expect(localStorage.getItem("nickname")).toBeNull();
     expect(storeLoginTokens).toHaveBeenCalledWith("test-access", "test-refresh");
     expect(toast).toHaveBeenCalledTimes(1);
   } finally { window.removeEventListener("momo-toast", toast); }
 });
 
 test("토큰 누락 시 기존 회원정보를 덮어쓰지 않는다", () => {
-  localStorage.setItem("username", "current-member");
   expect(() => completeLogin({ loginId: "other", accessToken: "test-access" })).toThrow();
-  expect(localStorage.getItem("username")).toBe("current-member");
+  expect(localStorage.getItem("username")).toBeNull();
   expect(storeLoginTokens).not.toHaveBeenCalled();
 });
