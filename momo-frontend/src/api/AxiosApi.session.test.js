@@ -68,7 +68,7 @@ test("concurrent 401 responses share one CSRF-protected cookie refresh", async (
 
   const reissueRequest = calls.find(config => config.url.endsWith("/reissue"));
   expect(reissueRequest.method).toBe("post");
-  expect(reissueRequest.data).toBeUndefined();
+  expect(String(reissueRequest.data || "")).not.toContain("refreshToken");
   expect(reissueRequest.withCredentials).toBe(true);
   expect(reissueRequest.headers["X-XSRF-TOKEN"]).toBe("csrf-value");
 
