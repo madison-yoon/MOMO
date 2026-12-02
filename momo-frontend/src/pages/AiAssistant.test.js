@@ -4,7 +4,7 @@ import AiAssistant from "./AiAssistant";
 import ReviewIndexStatus from "../components/rag/ReviewIndexStatus";
 import AxiosApi from "../api/AxiosApi";
 jest.mock("react-router-dom", () => ({ Navigate: () => <p>로그인 화면</p>, Link: ({ to, children }) => <a href={to}>{children}</a> }));
-jest.mock("../api/AxiosApi", () => ({ __esModule: true, getAuthSessionVersion: () => 0, isAuthSessionCurrent: () => true, getAuthSessionMarker: () => "session", default: { ragQuery: jest.fn(), ragCapabilities: jest.fn(), ragReindex: jest.fn(), ragIndexStatus: jest.fn() } }));
+jest.mock("../api/AxiosApi", () => ({ __esModule: true, getAuthSessionVersion: () => 0, isAuthSessionCurrent: () => true, getAuthSessionMarker: () => "session", getAccessToken: () => localStorage.getItem("accessToken"), restoreAuthSession: jest.fn(async () => Boolean(localStorage.getItem("accessToken"))), default: { ragQuery: jest.fn(), ragCapabilities: jest.fn(), ragReindex: jest.fn(), ragIndexStatus: jest.fn() } }));
 beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); localStorage.setItem("accessToken", "test"); AxiosApi.ragCapabilities.mockResolvedValue({ data: { canReindex: false } }); });
 const ask = () => { fireEvent.change(screen.getByLabelText("무엇이 궁금하신가요?"), { target: { value: "영화의 결말은?" } }); fireEvent.click(screen.getByRole("button", { name: "조감독 AI에게 물어보기" })); };
 test("질문 범위와 중복 제출 방지, 일반 텍스트 답변·실제 출처·trace", async () => {
