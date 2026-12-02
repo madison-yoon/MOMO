@@ -109,7 +109,7 @@ class H1IdentityIntegrationTest {
   var loginResponse = controller.login(loginRequest, new MockHttpServletRequest()).getBody();
   assertNotNull(loginResponse);
   assertEquals(id, tokens.getUserId(loginResponse.accessToken()));
-  var renewed = controller.reissue(new com.momo.backend.dto.auth.TokenRefreshRequest(loginResponse.refreshToken())).getBody();
+  var renewed = refresh.reissue(loginResponse.refreshToken());
   assertNotNull(renewed);
   assertEquals(id, tokens.getUserId(renewed.accessToken()));
   assertEquals(id, tokens.getUserId(renewed.refreshToken()));
