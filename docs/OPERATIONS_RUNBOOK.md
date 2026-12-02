@@ -183,3 +183,12 @@ Windows 마운트 권한 문제를 RAM/CPU 제한 완화로 우회하지 않는�
 - 실제 EC2에서의 롤백 성공은 운영 배포 후의 실행 결과로만 확인할 수 있다. CI 단위 테스트 통과를 운영 롤백 리허설 완료로 간주하지 않는다.
 
 운영 배포는 Sydney `ap-southeast-2`, 기존 `t3.micro` 사양과 기존 HTTPS 설정을 유지한다. `/etc/letsencrypt` 읽기 전용 마운트, certbot 갱신 훅, Nginx reload 절차를 임의로 제거하지 않는다. `--initialize-empty-db`는 이미 데이터가 존재하는 운영 DB에서 다시 실행하지 않는다.
+
+## 12. 2026-12-02 PR #137 및 배포 인수인계
+
+- PR #137의 보안·CI/CD·HTTPS 롤백 변경은 main 커밋 `b86aa25`에 반영됐다.
+- main 기준 단위 테스트, Docker 운영 통합 및 t3.micro 제한 프로파일, Browser E2E, CodeQL 3개 언어, GHCR Backend/Frontend/RAG 이미지 게시가 성공했다.
+- 실제 EC2 배포는 Actions의 `AWS_EC2_INSTANCE_ID` 빈 값 때문에 사전 검증에서 실패했다. AWS credentials와 SSM은 실행되지 않았으므로 현재 서버가 `b86aa25`로 배포됐다고 간주하지 않는다.
+- GitHub Actions는 로컬/EC2 `.env` 파일을 읽지 않는다. Instance ID는 Repository variable `AWS_EC2_INSTANCE_ID` 또는 동명 secret, AWS 키는 Repository secrets에 등록한다.
+- 배포 재시도 성공 후에만 EC2에서 `git rev-parse HEAD`, `docker compose ps`, HTTPS healthcheck, auth login, WebSocket auth 및 RAG 상태를 확인한다.
+- 운영 DB·named volume·캐시·t3.micro 사양·SSL 인증서·운영 `.env`는 승인 없이 삭제하거나 초기화하지 않는다.

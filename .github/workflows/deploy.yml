@@ -24,7 +24,10 @@ jobs:
     env:
       AWS_REGION: ap-southeast-2
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
-      EC2_INSTANCE_ID: ${{ secrets.AWS_EC2_INSTANCE_ID }}
+      # Instance ID is an identifier, not a credential. Prefer a repository variable.
+      EC2_INSTANCE_ID: ${{ vars.AWS_EC2_INSTANCE_ID || secrets.AWS_EC2_INSTANCE_ID }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
     steps:
       - name: Validate deployment target and commit
         shell: bash
@@ -36,7 +39,12 @@ jobs:
           fi
 
           if [[ -z "${EC2_INSTANCE_ID:-}" ]]; then
-            echo "::error title=Missing EC2 target::Set the repository secret AWS_EC2_INSTANCE_ID to the Sydney EC2 instance ID."
+            echo "::error title=Missing EC2 target::Set repository variable AWS_EC2_INSTANCE_ID (or the same-named repository secret) to the Sydney EC2 instance ID."
+            exit 1
+          fi
+
+          if [[ -z "${AWS_ACCESS_KEY_ID:-}" || -z "${AWS_SECRET_ACCESS_KEY:-}" ]]; then
+            echo "::error title=Missing AWS credentials::Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY as GitHub Actions repository secrets. A local or EC2 .env file is not available to this workflow."
             exit 1
           fi
 

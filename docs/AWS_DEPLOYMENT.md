@@ -480,17 +480,21 @@ Backend만 기존 deploy+micro+https Compose 조합으로 재생성했다. 최�
 
 실행 이미지 SHA와 상태 파일의 SHA 자체는 일치하지만, 로컬 최신 소스/운영 설정과 상태 파일이 같은 배포를 나타내지 않는다. 수동 HTTPS·OAuth·JVM 조정은 성공 배포 상태 기록에 반영되지 않았다. 이번 PR에서는 운영 Git·상태 파일·이미지·컨테이너를 갱신하지 않는다. 다음 승인 배포 전에 실제 이미지·모드·Compose·소스 기준을 함께 대조하고, 기존 서버의 변경이 checkout/reset으로 유실되지 않도록 본 PR 반영 여부를 확인한다.
 
-### 미완료 작업과 후속 담당 범위
+### 현재 상태와 후속 확인 경계 (2026-12-02)
 
-| 항목 | 현재 경계 및 후속 작업 |
+| 항목 | 최신 상태 |
 |---|---|
-| HTTPS 롤백 결함 | [운영 런북의 알려진 롤백 결함](OPERATIONS_RUNBOOK.md#11-2026-12-02-알려진-https-롤백-결함-및-인수인계)을 먼저 확인한다. 이번 PR은 롤백 스크립트를 수정하지 않는다. |
-| API 중복 호출·리뷰 화면 성능 | 팀원 전달 보고서의 미완료 항목. 이번 운영 설정 작업에서 분석·수정·성능 측정을 하지 않았다. |
-| CodeQL 보안 경고 9건 | 팀원 전달 보고서 기준 미해결 건수다. 이번 작업에서 경고별 확인·수정·재분류하지 않았다. |
-| 중복 이미지 게시·SSM 자동 배포 | `ci.yml` 이미지 게시와 `docker-publish.yml`의 후속 게시 경로가 병존한다. 게시 책임 단일화 및 SSM 권한/명령 실행/완료 판정의 실제 운영 정상화가 후속 작업이다. Workflow·IAM은 변경하지 않았다. |
-| Firebase·WebSocket | 이번 AWS 운영 환경에서 업로드·조회·삭제 및 인증·메시지 송수신 전체 검증은 미완료다. 로컬/Docker 성공과 구분한다. |
-| Atlas·RAG | 운영 MySQL과 대응할 컬렉션·인덱스를 확정하기 전 `RAG_ENABLED=false`를 유지한다. 다른 독립 MySQL과 동일 reviewId 컬렉션을 공유하지 않는다. 운영 실연동·색인·질의는 미실행이다. |
-| 운영 지속성 | 장기 메모리 추이, 재부팅·장애 복구, 다음 인증서 자동 갱신, 실제 운영 백업 복구는 별도 확인 대상이다. |
+| HTTPS 롤백 결함 | PR #137에서 실행 중 Frontend 컨테이너의 443/HTTP 포트 바인딩을 기준으로 롤백 모드를 판별하도록 수정했다. 443·HTTP·컨테이너 미존재 회귀 테스트와 CI가 통과했다. 실제 운영 EC2 롤백 리허설은 아직 수행하지 않았다. |
+| API 중복 호출·리뷰 화면 성능 | 목록 화면은 페이지 단위 요약·포스터 일괄 조회를 사용한다. 리뷰 상세의 반응 수와 현재 회원 반응은 하나의 SQL/API 응답으로 통합하는 후속 수정을 추가했다. 이 추가 수정의 main CI 검증은 별도 결과 확인 대상이며 운영 트래픽 성능 측정은 미실시다. |
+| CodeQL 보안 경고 9건 | Access Token 메모리 보관, Refresh Token HttpOnly 쿠키, OAuth 저장 데이터 축소, 프로필 식별자 Web Storage 제거, 재발급 CSRF 검증을 적용했다. main의 Java·JavaScript/TypeScript·Python CodeQL 분석은 통과했다. 기존 알림 9건의 자동 종료 건수는 GitHub Security 화면에서 마지막 확인이 필요하며 임의 dismiss하지 않는다. |
+| 이미지 게시·SSM 자동 배포 | 중복 `.github/workflows/docker-publish.yml` 경로를 제거하고 `ci.yml`의 단일 `publish-images` Job으로 통합했다. main 커밋 `b86aa25`의 Backend·Frontend·RAG 이미지 게시가 성공했다. AWS 배포는 EC2 인스턴스 ID가 Actions에 전달되지 않아 검증 단계에서 실패했고 AWS 인증·SSM은 시작되지 않았다. |
+| OAuth 3사 | Kakao/Naver/Google authorize Callback URL 응답 200까지 확인한 기록이 있다. 각 공급자 실계정의 로그인·최초 가입·재로그인은 공급자 콘솔과 운영 자격증명을 이용한 최종 검증이 남아 있다. |
+| Firebase | 서비스 계정 파일 경로·읽기 전용 마운트·이미지 형식/크기 검증 및 코드 테스트는 존재한다. 운영 Firebase Storage 실제 업로드·조회·삭제는 운영 자격증명으로 별도 확인해야 한다. |
+| WebSocket | Docker/Nginx 통합 테스트에서 허용 Origin Upgrade 101, 외부 Origin 거부 403을 검증했다. 운영 로그인 Access Token으로 실제 채팅 송수신·재연결을 끝까지 확인하는 절차는 남아 있다. |
+| Atlas·RAG | Stub/Mock Atlas 테스트와 t3.micro 제한 프로파일 검증은 통과했다. 운영 Atlas URI·DB·Collection·Vector Index 및 OpenAI 키/예산 검증 전에는 `RAG_ENABLED=false`를 유지한다. 운영 색인·질의는 미실행이다. |
+| 운영 지속성 | Metaspace 160 MiB 조정 후 단기 t3.micro 테스트가 통과했다. 장기 메모리 추이, 재부팅/장애 복구, 실제 백업 복원, 다음 SSL 만료 주기의 자동 갱신 실적은 장기 운영 증거가 필요하다. |
+
+GitHub Actions 배포는 저장소 로컬 또는 EC2 내부의 `.env`를 자동으로 읽지 않는다. EC2 인스턴스 ID는 Repository variable `AWS_EC2_INSTANCE_ID`(또는 기존 Repository secret 같은 이름)로 제공하고, `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`는 Repository secrets로 제공한다. 키 값은 채팅·문서·Git에 기록하지 않는다.
 
 인수인계 후에도 DB·캐시·Volume 삭제, Flyway clean/repair 및 무단 원본 데이터 변경으로 문제를 우회하지 않는다. 실제 `.env`, 인증 JSON, 인증서 개인키, AWS 자격증명 및 PEM은 이 문서와 PR에서 제외한다.
 
@@ -501,3 +505,15 @@ Backend만 기존 deploy+micro+https Compose 조합으로 재생성했다. 최�
 - 가상 환경변수만 사용한 `docker compose --env-file <임시파일> -f docker-compose.deploy.yml -f docker-compose.micro.yml -f docker-compose.https.yml config --format json`으로 병합 설정을 확인했다. 416 MiB·Heap 128 MiB·Metaspace 160 MiB, HTTPS Healthcheck, 인증서 읽기 전용 마운트와 80/443 포트가 유지된다.
 - 운영 HTTPS 설정이 도메인 치환한 템플릿과 일치하며 `docker exec momo-frontend-1 nginx -t`가 성공했다. reload·재배포는 수행하지 않았다.
 - `git diff --check`, 추가 내용의 비밀정보 패턴·실제 로컬 비밀값 대조 및 실제 `.env` Git 제외를 확인한다. 전체 테스트·Docker 이미지 빌드·외부 실연동 검증은 이번 PR에서 재실행하지 않는다.
+
+## 12. 2026-12-02 PR #137 병합 및 CI/CD 결과
+
+- PR #137은 `b86aa253ced065554f7f02cf4d99fdd44c87b786`로 Squash Merge됐고, main에 반영됐다.
+- PR 최신 SHA `8d3e1cb`의 Backend·Frontend·RAG·Docker Compose Production Integration/t3.micro·Browser E2E·3개 CodeQL 언어·Gemini Review가 모두 성공했다.
+- main SHA `b86aa25`에서도 Backend·Frontend·RAG·Docker Compose Production Integration/t3.micro·Browser E2E·3개 CodeQL 및 GitHub Pages가 성공했다.
+- 단일 GHCR 게시 Job에서 Backend, Frontend, RAG 이미지의 SHA 태그 push가 성공했다.
+- AWS Deploy run `46841569205`는 `AWS_EC2_INSTANCE_ID` 값이 빈 상태로 전달되어 사전 검증에서 실패했다. AWS credentials 구성과 SSM SendCommand 단계는 skipped였으므로 이 실행은 EC2 운영 배포를 수행하지 않았다.
+- 배포 workflow는 EC2 ID를 Repository variable 우선, 동명 Repository secret 차선으로 읽고, AWS 키가 비어 있으면 명확한 사유로 중단하도록 보강했다.
+- Cloudflare Worker `momo` Preview는 별도 연동 체크에서 Failed / Not deployed를 반환했다. AWS 배포 파이프라인과 별개이며, Worker 필요 여부를 운영 확인하기 전에 DNS나 도메인 설정을 제거하지 않는다.
+
+운영 배포 완료 표시는 Repository variable/secrets 설정 후 새 Deploy run에서 target validation → AWS credential configuration → SSM command ID → SSM final status `Success` → HTTPS/API/login/WebSocket/RAG smoke checks가 모두 확인된 경우에만 사용한다.
