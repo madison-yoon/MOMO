@@ -50,7 +50,7 @@ test.each(["naver","google"])("%s 탈퇴는 새 인가로 이동하고 로그인
   expect(button).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox"));fireEvent.click(button);
   await waitFor(()=>expect(window.location.assign).toHaveBeenCalledWith(base+"?state="+state));expect(authorize).toHaveBeenCalledWith(provider,{agreed:true,confirmation:"MOMO 회원 탈퇴"});expect(deletion).not.toHaveBeenCalled();expect(getAccessToken()).toBe("access");
-  const stored=JSON.parse(sessionStorage.getItem(`momo-${provider}-delete-state`));expect(stored.state).toBe(state);expect(stored.identity).toMatch(/^[a-f0-9]{32}$/);expect(JSON.stringify(stored)).not.toContain("refresh");
+  const stored=JSON.parse(sessionStorage.getItem(`momo-${provider}-delete-state`));expect(stored.state).toBeUndefined();expect(stored.identity).toMatch(/^[a-f0-9]{32}$/);expect(JSON.stringify(stored)).not.toContain(state);expect(JSON.stringify(stored)).not.toContain("refresh");
  }finally{window.location=oldLocation;}
 });
 test("일반 회원은 이메일 형식 검사와 기존 이메일·비밀번호 요청 필드를 유지한다",async()=>{
