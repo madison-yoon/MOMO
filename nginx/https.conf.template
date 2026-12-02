@@ -24,7 +24,7 @@ server {
     listen 8080;
     server_name __MOMO_DOMAIN__;
 
-    location /.well-known/acme-challenge/ {
+    location ^~ /.well-known/acme-challenge/ {
         root /var/www/certbot;
         default_type text/plain;
     }

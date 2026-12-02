@@ -21,7 +21,7 @@ AWS Free Tier는 계정 생성일과 플랜에 따라 달라진다. 2025-07-15 �
 
 micro 프로파일의 컨테이너 메모리 상한은 MySQL 224 MiB, Spring Boot 416 MiB, Nginx 48 MiB, RAG 192 MiB로 합계 880 MiB다. 이론상 상한 기준 호스트 OS와 Docker에 144 MiB가 남지만, 메모리 상한은 예약량이 아니며 실제 RAM 사용량과 Linux 캐시·Docker 데몬 사용량에 따라 여유는 달라진다. 1 GiB Swap은 비상 버퍼이며 RAM을 대체하지 않는다.
 
-저메모리 안정화를 위해 MySQL buffer pool 48 MiB·Performance Schema 비활성화·최대 연결 12개, Spring HikariCP 최대 연결 3개·Tomcat 최대 스레드 24개·백그라운드 executor 각 1개, RAG worker thread 2개로 제한한다. JVM heap은 128 MiB, metaspace는 120 MiB 상한이며 Serial GC와 단일 활성 프로세서를 사용한다. RAG는 192 MiB 메모리와 0.35 vCPU 상한을 사용하고 MySQL·백엔드도 CPU 상한을 적용한다. t3.micro에서는 전체 카탈로그 동기화·메타데이터 대량 보강·포스터 재시도/마이그레이션·박스오피스 주기 수집 스케줄러를 비활성화해 기동 직후 대량 외부 API 호출을 막는다. 기존 MySQL 데이터와 사용자 요청 기반 기능은 유지되지만 자동 카탈로그 갱신은 수행하지 않는다.
+저메모리 안정화를 위해 MySQL buffer pool 48 MiB·Performance Schema 비활성화·최대 연결 12개, Spring HikariCP 최대 연결 3개·Tomcat 최대 스레드 24개·백그라운드 executor 각 1개, RAG worker thread 2개로 제한한다. JVM heap은 128 MiB, metaspace는 160 MiB 상한이며 Serial GC와 단일 활성 프로세서를 사용한다. Metaspace는 2026-12-02 운영 OOM 후 120 MiB에서 조정했으며 컨테이너 상한 416 MiB는 유지한다. RAG는 192 MiB 메모리와 0.35 vCPU 상한을 사용하고 MySQL·백엔드도 CPU 상한을 적용한다. t3.micro에서는 전체 카탈로그 동기화·메타데이터 대량 보강·포스터 재시도/마이그레이션·박스오피스 주기 수집 스케줄러를 비활성화해 기동 직후 대량 외부 API 호출을 막는다. 기존 MySQL 데이터와 사용자 요청 기반 기능은 유지되지만 자동 카탈로그 갱신은 수행하지 않는다.
 
 실제 RAG는 OpenAI API와 MongoDB Atlas를 사용하는 `RAG_ENGINE=atlas` 구성을 권장한다. 모델 가중치를 EC2에 올리는 구조가 아니므로 외부 서비스 연결과 낮은 동시성으로 t3.micro의 메모리 사용을 줄인다. 이 자원 구성은 단일·저동시성 운영용이며 다수 동시 질의, 대량 재색인, 지속 부하를 보장하지 않는다. 실제 Atlas/OpenAI 자격증명과 네트워크 연결은 CI에서 검증하지 않는다.
 
@@ -401,3 +401,94 @@ sudo MOMO_RESTORE_CONFIRM=YES bash /opt/momo/server/scripts/restore.sh \
 - docker compose down -v는 DB와 파일 볼륨을 삭제하므로 운영에서 실행하지 않는다.
 - EC2 한 대 구성은 단일 장애 지점이다. 중요한 데이터가 생기면 별도 백업 및 복구 리허설을 먼저 수행한다.
 - 도메인 연결 후 A 레코드를 EC2 공인 IP에 연결하고 80/443을 설정한 뒤 HTTPS 구성을 적용한다.
+
+
+## 11. 2026-12-02 AWS 최초 운영 및 인수인계 기록
+
+이 절은 실제 운영 확인 결과다. 앞 절의 일반 배포 절차나 로컬·Docker 테스트 결과를 운영 실연동 성공으로 대체하지 않는다. 이번 PR은 로컬 `main`의 `13a59d5617597039e832ab7a104ea61995f2d5f7`을 기준으로 서버에서 적용한 네 설정 파일과 기존 운영 문서를 반영한다. 이 PR 작업에서는 AWS 재배포, 이미지 재빌드, 전체 테스트를 수행하지 않는다.
+
+### 최초 배포 및 현재 구성
+
+- 운영 주소: https://momo-movie.duckdns.org
+- Sydney `t3.micro`와 기존 Micro 제한을 유지한다. MySQL 224 MiB, Backend 416 MiB, Nginx 48 MiB이며 운영 RAG는 `RAG_ENABLED=false`다.
+- Docker Engine·Compose를 설치하고 Swap 1025 MiB를 구성했다. 유효 Swap은 1,049,596 KiB로 확인했으며 재부팅 후 유지하도록 설정했다.
+- 신규 빈 운영 MySQL에 `deploy.sh <SHA> --initialize-empty-db <DB명>`의 B안으로 최초 배포했다. `B20261130` 및 기존 `V20261201`·`V20261202` 적용과 Hibernate `validate`를 확인했다. 운영 DB를 다시 초기화하지 않는다.
+- MySQL·Backend·Frontend가 healthy다. DB·포스터·채팅 이미지 named volume과 Firebase 인증파일 읽기 전용 마운트를 유지한다. 컨테이너 healthy는 모든 사용자 기능 검증을 의미하지 않는다.
+
+### DuckDNS·HTTPS·인증서 갱신
+
+DuckDNS 도메인을 기존 Elastic IP에 연결하고 Let's Encrypt HTTP-01 webroot 인증서를 적용했다. TCP 80은 인증서 검증·HTTPS 리다이렉트에, 443은 실제 서비스에 사용한다. Backend·MySQL·RAG 포트를 추가 공개하지 않는다.
+
+| 반영 파일 | 운영에서 확인한 변경과 목적 |
+|---|---|
+| `nginx/default.conf` | ACME 경로를 `location ^~ /.well-known/acme-challenge/`로 처리하여 기존 숨김 경로 차단 정규식보다 우선한다. |
+| `nginx/https.conf.template` | HTTP 인증서 검증 경로에도 같은 우선순위를 적용한다. 나머지 HTTP→HTTPS, API·WebSocket·SPA 경로는 유지한다. |
+| `docker-compose.https.yml` | HTTPS localhost:8443 Healthcheck로 덮어쓴다. 기존 HTTP Healthcheck가 리다이렉트를 따라 `127.0.0.1:443`에 접근하는 불일치를 피한다. |
+| `docker-compose.micro.yml` | Backend Metaspace만 120→160 MiB로 변경한다. |
+
+HTTPS Healthcheck의 `--no-check-certificate`는 컨테이너 내부 `127.0.0.1` 검사에만 사용한다. 도메인 인증서 신뢰·만료를 검증하는 검사가 아니며 외부 사용자의 TLS 검증을 끄지 않는다.
+
+인증서 전체 디렉터리 `/etc/letsencrypt`를 같은 컨테이너 경로에 읽기 전용으로 마운트하고, 호스트 `/opt/momo/server/certbot-webroot`도 `/var/www/certbot`에 읽기 전용으로 연결한다. `live`의 심볼릭 링크가 가리키는 `archive`도 필요하므로 개별 PEM만 대체 마운트하지 않는다. `nginx/https.conf`는 템플릿에서 생성하는 운영 산출물이며 이 PR에 포함하지 않는다.
+
+`certbot.timer`의 enabled·active 상태와 webroot 갱신 설정을 확인했다. 서버 전용 `/etc/letsencrypt/renewal-hooks/deploy/momo-nginx.sh`는 대상 인증서의 갱신 후 실제 개인키 파일에 Nginx UID 101의 읽기 ACL을 적용하고, `nginx -t` 성공 후 `momo-frontend-1`을 reload한다. 이 훅과 timer는 호스트 설정이므로 이 PR의 네 파일만으로 새 서버에 자동 설치되지 않는다. 인증서·개인키·DuckDNS 토큰은 Git에 넣지 않는다. 실제 다음 만료 주기의 자동 갱신 성공은 아직 미검증이다.
+
+### OAuth·CORS 운영 수정 및 검증 경계
+
+운영 `.env`의 CORS 도메인 오타와 과거 IP/HTTP Callback 세 개만 수정하고 Backend만 재생성했다. 로컬 `.env`와 인증정보는 변경하지 않았다.
+
+```dotenv
+MOMO_PUBLIC_URL=https://momo-movie.duckdns.org
+MOMO_CORS_ALLOWED_ORIGINS=https://momo-movie.duckdns.org
+KAKAO_REDIRECT_URI=https://momo-movie.duckdns.org/oauth/kakao
+NAVER_REDIRECT_URI=https://momo-movie.duckdns.org/oauth/naver
+GOOGLE_REDIRECT_URI=https://momo-movie.duckdns.org/oauth/google
+```
+
+각 공급자 콘솔에도 해당 Callback을 정확히 등록해야 한다. 네이버 서비스 URL과 각 콘솔의 웹 도메인·동의/테스트 사용자 설정도 실제 앱 정책에 맞게 확인한다.
+
+실제 운영 `/api/auth/{kakao|naver|google}/authorize` 응답은 변경 전 모두 503이었고, 변경 후 모두 200이었다. 반환된 HTTPS Callback과 Secure·HttpOnly 쿠키를 확인했다. 원인은 기존 코드가 공인 IP의 HTTP Redirect URI를 거부한 것이며 인증 로직은 변경하지 않았다. **이 기록에서 확인한 것은 인증 URL 생성까지다. 운영 3사 실계정 로그인 왕복·최초 가입·재로그인 완료는 별도 미검증으로 남긴다.** 이전 로컬/Docker OAuth 성공을 운영 로그인 완료로 인용하지 않는다.
+
+### Metaspace OOM 및 최소 조정
+
+기존 로그에 `java.lang.OutOfMemoryError: Metaspace` 종료가 3회 있었다. `OOMKilled=false`는 Linux 컨테이너 OOM kill이 없었다는 뜻으로, JVM 내부 Metaspace OOM을 부정하지 않는다. 120 MiB 상한에 의한 할당 실패는 확인했으나, 클래스 증가의 상세 원인이나 누수 여부까지 규명한 것은 아니다.
+
+`JAVA_TOOL_OPTIONS`의 `-XX:MaxMetaspaceSize=120m`만 `160m`으로 바꿨다. Heap 최대 128 MiB, 초기 Heap 48 MiB, Code Cache 16 MiB, Direct Memory 16 MiB, 스레드 스택·GC·CPU·HikariCP·Tomcat 및 Backend 416 MiB 제한은 유지했다. 주요 네 영역의 상한 합계는 320 MiB이며 나머지 약 96 MiB도 스택·기타 네이티브 메모리 등에 필요하다. 이 산술값만으로 메모리 안전성을 보장하지 않는다.
+
+Backend만 기존 deploy+micro+https Compose 조합으로 재생성했다. 최소 영화 API 확인 후 healthy, 메모리 371.5/416 MiB, 재시작 0회, 해당 컨테이너 로그 OOM 0건이었다. 이는 짧은 관측 결과이며 장기·동시 부하 안정성은 미검증이다. 재발 시 원인을 구분하고 승인된 복구안인 120m 복원 및 Backend 단독 재생성을 검토한다. 이전 120m도 OOM이 있었으므로 이를 근본 해결로 표현하지 않는다.
+
+영화 추천 API와 라라랜드 상세(`20167904`)는 모두 200이었다. 추천은 빈 목록이며, DB 영화 50건 중 기존 추천 조건(박스오피스 이력·개봉일·순위 등)에 맞는 행이 0건인 것을 확인했다. DB/캐시 삭제나 대량 외부 수집은 하지 않았다. 전체 영화 화면의 성능·품질을 검증한 결과는 아니다.
+
+### 실제 이미지와 배포 상태 기록 불일치
+
+| 항목 | 인수인계 시 확인값 |
+|---|---|
+| 로컬 소스 기준 | `13a59d5617597039e832ab7a104ea61995f2d5f7` (PR #134 반영) |
+| EC2 Git HEAD | `037bba54080245c7decfa3d91a14fa254f672a7e` + 서버 설정 수정 |
+| 실행 Backend·Frontend 이미지 태그 및 revision | 모두 `037bba54080245c7decfa3d91a14fa254f672a7e` |
+| FastAPI | 비활성화; 실행 이미지 없음 |
+| `server/scripts/.deploy-state` | `CURRENT_SHA=037bba54080245c7decfa3d91a14fa254f672a7e`, `CURRENT_HTTPS_ENABLED=false`, `PREVIOUS_SHA` 비어 있음 |
+| 실제 HTTPS | 활성, 인증서 마운트 적용 |
+
+실행 이미지 SHA와 상태 파일의 SHA 자체는 일치하지만, 로컬 최신 소스/운영 설정과 상태 파일이 같은 배포를 나타내지 않는다. 수동 HTTPS·OAuth·JVM 조정은 성공 배포 상태 기록에 반영되지 않았다. 이번 PR에서는 운영 Git·상태 파일·이미지·컨테이너를 갱신하지 않는다. 다음 승인 배포 전에 실제 이미지·모드·Compose·소스 기준을 함께 대조하고, 기존 서버의 변경이 checkout/reset으로 유실되지 않도록 본 PR 반영 여부를 확인한다.
+
+### 미완료 작업과 후속 담당 범위
+
+| 항목 | 현재 경계 및 후속 작업 |
+|---|---|
+| HTTPS 롤백 결함 | [운영 런북의 알려진 롤백 결함](OPERATIONS_RUNBOOK.md#11-2026-12-02-알려진-https-롤백-결함-및-인수인계)을 먼저 확인한다. 이번 PR은 롤백 스크립트를 수정하지 않는다. |
+| API 중복 호출·리뷰 화면 성능 | 팀원 전달 보고서의 미완료 항목. 이번 운영 설정 작업에서 분석·수정·성능 측정을 하지 않았다. |
+| CodeQL 보안 경고 9건 | 팀원 전달 보고서 기준 미해결 건수다. 이번 작업에서 경고별 확인·수정·재분류하지 않았다. |
+| 중복 이미지 게시·SSM 자동 배포 | `ci.yml` 이미지 게시와 `docker-publish.yml`의 후속 게시 경로가 병존한다. 게시 책임 단일화 및 SSM 권한/명령 실행/완료 판정의 실제 운영 정상화가 후속 작업이다. Workflow·IAM은 변경하지 않았다. |
+| Firebase·WebSocket | 이번 AWS 운영 환경에서 업로드·조회·삭제 및 인증·메시지 송수신 전체 검증은 미완료다. 로컬/Docker 성공과 구분한다. |
+| Atlas·RAG | 운영 MySQL과 대응할 컬렉션·인덱스를 확정하기 전 `RAG_ENABLED=false`를 유지한다. 다른 독립 MySQL과 동일 reviewId 컬렉션을 공유하지 않는다. 운영 실연동·색인·질의는 미실행이다. |
+| 운영 지속성 | 장기 메모리 추이, 재부팅·장애 복구, 다음 인증서 자동 갱신, 실제 운영 백업 복구는 별도 확인 대상이다. |
+
+인수인계 후에도 DB·캐시·Volume 삭제, Flyway clean/repair 및 무단 원본 데이터 변경으로 문제를 우회하지 않는다. 실제 `.env`, 인증 JSON, 인증서 개인키, AWS 자격증명 및 PEM은 이 문서와 PR에서 제외한다.
+
+
+### 이번 인수인계 PR의 최소 검증
+
+- 운영 서버의 네 파일과 로컬 반영 파일의 SHA-256 일치를 확인했다.
+- 가상 환경변수만 사용한 `docker compose --env-file <임시파일> -f docker-compose.deploy.yml -f docker-compose.micro.yml -f docker-compose.https.yml config --format json`으로 병합 설정을 확인했다. 416 MiB·Heap 128 MiB·Metaspace 160 MiB, HTTPS Healthcheck, 인증서 읽기 전용 마운트와 80/443 포트가 유지된다.
+- 운영 HTTPS 설정이 도메인 치환한 템플릿과 일치하며 `docker exec momo-frontend-1 nginx -t`가 성공했다. reload·재배포는 수행하지 않았다.
+- `git diff --check`, 추가 내용의 비밀정보 패턴·실제 로컬 비밀값 대조 및 실제 `.env` Git 제외를 확인한다. 전체 테스트·Docker 이미지 빌드·외부 실연동 검증은 이번 PR에서 재실행하지 않는다.
