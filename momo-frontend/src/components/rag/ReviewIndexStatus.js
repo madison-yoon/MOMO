@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
-import AxiosApi, { getAuthSessionMarker } from "../../api/AxiosApi";
+import AxiosApi, { getAuthSessionMarker, restoreAuthSession } from "../../api/AxiosApi";
 
 const Status = styled.section`
   margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--momo-border); color: var(--momo-muted); font-size: 14px;
@@ -22,18 +22,20 @@ export default function ReviewIndexStatus({ review, reviewId, onReindexed }) {
     const controller = new AbortController(); request.current = controller;
     setCanReindex(false); setMessage(""); setIndexError(""); setBusy(false); pending.current = false;
     const revoke = () => { controller.abort(); setCanReindex(false); setBusy(false); setMessage(""); setIndexError(""); };
-    if (localStorage.getItem("accessToken") || localStorage.getItem("refreshToken")) {
+    const loadCapabilities = async () => {
+      const authenticated = await restoreAuthSession();
+      if (!authenticated || controller.signal.aborted) return;
       const marker = getAuthSessionMarker();
-      AxiosApi.ragCapabilities(controller.signal).then(async response => {
-        if (controller.signal.aborted || getAuthSessionMarker() !== marker) return;
-        const allowed = response.data.canReindex === true;
-        setCanReindex(allowed);
-        if (allowed && review.indexStatus === "FAILED") {
-          const status = await AxiosApi.ragIndexStatus(reviewId, controller.signal);
-          if (!controller.signal.aborted && getAuthSessionMarker() === marker) setIndexError(status?.data?.indexError || "");
-        }
-      }).catch(() => {});
-    }
+      const response = await AxiosApi.ragCapabilities(controller.signal);
+      if (controller.signal.aborted || getAuthSessionMarker() !== marker) return;
+      const allowed = response.data.canReindex === true;
+      setCanReindex(allowed);
+      if (allowed && review.indexStatus === "FAILED") {
+        const status = await AxiosApi.ragIndexStatus(reviewId, controller.signal);
+        if (!controller.signal.aborted && getAuthSessionMarker() === marker) setIndexError(status?.data?.indexError || "");
+      }
+    };
+    loadCapabilities().catch(() => {});
     window.addEventListener("momo-auth-changed", revoke); window.addEventListener("storage", revoke);
     return () => { controller.abort(); window.removeEventListener("momo-auth-changed", revoke); window.removeEventListener("storage", revoke); };
   }, [reviewId, review.indexStatus, review.indexedAt]);
