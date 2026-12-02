@@ -35,7 +35,12 @@ class SocialAuthControllerTest {
   when(logins.login(type,info)).thenReturn(new LoginResponse(1L,"social-member","표본",null,"momo-access","momo-refresh","Bearer",type));
   var request=post("/api/auth/"+provider).cookie(new Cookie("momo_"+provider+"_state",c.state()))
    .contentType("application/json").content("{\"code\":\"code\",\"state\":\""+c.state()+"\"}");
-  mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(1)).andExpect(cookie().maxAge("momo_"+provider+"_state",0));
+  var result = mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(1))
+    .andExpect(jsonPath("$.refreshToken").doesNotExist()).andExpect(cookie().maxAge("momo_"+provider+"_state",0)).andReturn();
+  var cookieHeaders = result.getResponse().getHeaders("Set-Cookie");
+  org.junit.jupiter.api.Assertions.assertTrue(cookieHeaders.stream().anyMatch(value ->
+    value.contains("momo_refresh=momo-refresh") && value.contains("Path=/api/auth/reissue")
+      && value.contains("HttpOnly") && value.contains("SameSite=Lax")));
   mvc.perform(request).andExpect(status().isUnauthorized());verify(social,times(1)).authenticate(eq(type),eq("code"),any());
  }
  @ParameterizedTest @ValueSource(strings={"naver","google"}) void noCookieNeverCallsProvider(String provider)throws Exception {
