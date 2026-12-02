@@ -33,10 +33,12 @@ const prepare = async (provider, purpose, confirmation) => {
   const state = url.searchParams.get("state");
   if (url.origin !== config.origin || url.pathname !== config.path || url.username || url.password
       || !/^[A-Za-z0-9_-]{43}$/.test(state || "")) throw new Error("소셜 인증 주소가 올바르지 않습니다.");
-  if (purpose === "DELETE") sessionStorage.setItem(socialDeleteStateKey(provider), JSON.stringify({state, identity}));
+  // The provider state is already bound to an HttpOnly cookie and server-side single-use context.
+  // Keep only the flow purpose and opaque session marker in this tab; never duplicate state in Web Storage.
+  if (purpose === "DELETE") sessionStorage.setItem(socialDeleteStateKey(provider), JSON.stringify({identity}));
   else {
-    sessionStorage.setItem(socialStateKey(provider), state);
-    sessionStorage.setItem(loginSessionKey(provider), JSON.stringify({state, sessionMarker}));
+    sessionStorage.setItem(socialStateKey(provider), "LOGIN");
+    sessionStorage.setItem(loginSessionKey(provider), JSON.stringify({sessionMarker}));
   }
   // 인가 코드는 메모리에만 보관하고 새 인가가 시작되면 이전 교환 결과를 폐기한다.
   attempts.delete(`${provider}:${purpose}`);
@@ -45,22 +47,22 @@ const prepare = async (provider, purpose, confirmation) => {
 export const prepareSocialLogin = provider => prepare(provider, "LOGIN");
 export const prepareSocialDelete = (provider, confirmation) => prepare(provider, "DELETE", confirmation);
 
-export const clearSocialCallbackState = (provider, state) => {
-  if (sessionStorage.getItem(socialStateKey(provider)) === state) sessionStorage.removeItem(socialStateKey(provider));
-  if (readRecord(loginSessionKey(provider))?.state === state) sessionStorage.removeItem(loginSessionKey(provider));
-  if (readDelete(provider)?.state === state) sessionStorage.removeItem(socialDeleteStateKey(provider));
+export const clearSocialCallbackState = (provider) => {
+  sessionStorage.removeItem(socialStateKey(provider));
+  sessionStorage.removeItem(loginSessionKey(provider));
+  sessionStorage.removeItem(socialDeleteStateKey(provider));
 };
 
 // 탭의 목적 정보는 분기 힌트일 뿐이며, 서버가 목적·공급자·대상 회원을 최종 검증한다.
 export const getSocialCallbackAttempt = (provider, code, state) => {
   const deletion = readDelete(provider);
-  const isDelete = deletion?.state === state;
-  const isLogin = sessionStorage.getItem(socialStateKey(provider)) === state;
+  const isDelete = Boolean(deletion);
+  const isLogin = sessionStorage.getItem(socialStateKey(provider)) === "LOGIN";
   if (!providers[provider] || !code || !state || isDelete === isLogin)
     throw new Error("소셜 인증 요청을 확인할 수 없습니다. 다시 시작해 주세요.");
   if (isDelete && !isAuthIdentityCurrent(deletion.identity)) throw new Error("인증 상태가 변경되었습니다. 탈퇴를 다시 시작해 주세요.");
   const loginSession = readRecord(loginSessionKey(provider));
-  if (isLogin && (loginSession?.state !== state || loginSession.sessionMarker !== getAuthSessionMarker()))
+  if (isLogin && loginSession?.sessionMarker !== getAuthSessionMarker())
     throw new Error("인증 상태가 변경되었습니다. 다시 시작해 주세요.");
   const purpose = isDelete ? "DELETE" : "LOGIN";
   const key = `${provider}:${purpose}`;
