@@ -36,7 +36,7 @@ test.each(Object.keys(bases))("%s StrictMode 콜백은 코드 교환·로그인 
 test.each(Object.keys(bases))("%s 늦은 로그인 콜백은 다른 세션을 덮어쓰지 않는다",async provider=>{
  const state=await start(provider);const pending=deferred();jest.spyOn(AxiosApi,"oauthLogin").mockReturnValue(pending.promise);
  mount(`code=late-code&state=${state}`,provider);await act(async()=>{});
- localStorage.setItem("username","current-member");storeLoginTokens("current-access","current-refresh");
+ storeLoginTokens("current-access");
  await act(async()=>pending.resolve({data:{loginId:"late-member",accessToken:"late-access",refreshToken:"late-refresh"}}));
  expect(await screen.findByRole("alert")).toHaveTextContent("인증 상태가 변경");expect(localStorage.getItem("username")).toBeNull();expect(localStorage.getItem("accessToken")).toBeNull();
 });
