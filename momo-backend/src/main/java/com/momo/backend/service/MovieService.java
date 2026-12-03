@@ -1,6 +1,7 @@
 package com.momo.backend.service;
 
 import com.momo.backend.client.KobisApiClient;
+import com.momo.backend.util.MovieReleaseDate;
 import com.momo.backend.dto.movie.BoxOfficeResponse;
 import com.momo.backend.dto.movie.MovieDetailResponse;
 import com.momo.backend.dto.movie.MoviePosterResponse;
@@ -1380,14 +1381,7 @@ public class MovieService {
 
     // KOBIS 개봉일은 yyyy-MM-dd 또는 yyyyMMdd로 내려올 수 있다.
     static String normalizeKobisReleaseDate(String releaseDate) {
-        if (releaseDate == null || releaseDate.isBlank()) {
-            return "";
-        }
-        String value = releaseDate.trim();
-        if (value.matches("\\d{4}-\\d{2}-\\d{2}")) {
-            return value.replace("-", "");
-        }
-        return value;
+        return MovieReleaseDate.normalize(releaseDate);
     }
 
     // 주간 박스오피스 조회. 16주 이력은 날짜별 MySQL 캐시로 재사용한다.
@@ -1560,24 +1554,20 @@ public class MovieService {
                                 normalizedGenre);
 
         // 개봉일 기준 최소 3개월이 지난 영화만 추천한다.
-        String minimumReleaseDate = LocalDate.now()
-                .minusMonths(3)
-                .format(DateTimeFormatter.BASIC_ISO_DATE);
+        LocalDate minimumReleaseDate = LocalDate.now().minusMonths(3);
 
         return candidates.stream()
                 // 개봉일이 기준일보다 최근인 영화는 추천 후보에서 제외한다.
-                .filter(movie -> movie.getReleaseDate() != null
-                        && movie.getReleaseDate().matches("\\d{8}")
-                        && movie.getReleaseDate().compareTo(minimumReleaseDate) <= 0)
+                .filter(movie -> {
+                    LocalDate releaseDate = MovieReleaseDate.parse(movie.getReleaseDate());
+                    return releaseDate != null && !releaseDate.isAfter(minimumReleaseDate);
+                })
                 // 홈에 표시되는 최신 박스오피스 1위 영화와 추천작이 중복되지 않도록 제외한다.
                 .filter(movie -> movie.getLastBoxOfficeRank() != null
                         && movie.getLastBoxOfficeRank() >= 2)
                 .filter(movie -> movie.getMovieCode() != null
                         && PosterFileStorageService.isValidMovieCode(movie.getMovieCode()))
                 .filter(movie -> !isBlank(movie.getTitle()))
-                // 개봉일이 확인되지 않는 항목은 추천 후보에서 제외한다.
-                .filter(movie -> movie.getReleaseDate() != null
-                        && movie.getReleaseDate().matches("\\d{8}"))
                 .filter(movie -> normalizedGenre == null
                         || (!isBlank(movie.getGenre())
                                 && movie.getGenre().toLowerCase()
@@ -1587,7 +1577,7 @@ public class MovieService {
                     Map<String, Object> result = new HashMap<>();
                     result.put("movieCode", movie.getMovieCode());
                     result.put("title", movie.getTitle());
-                    result.put("releaseDate", movie.getReleaseDate());
+                    result.put("releaseDate", MovieReleaseDate.normalize(movie.getReleaseDate()));
                     result.put("genre", movie.getGenre());
                     result.put("director", movie.getDirector());
                     result.put("posterUrl", findSavedPosterUrl(movie.getMovieCode()));
@@ -1605,9 +1595,11 @@ public class MovieService {
 
     // 장르별 영화 조회
 
-    public List<MovieSearchResponse> getMoviesByGenre(
-            String genre,
-            int page) {
+    public List<MovieSearchResponse> getMoviesByGenre(String genre, int page) {
+        return getMoviesByGenrePage(genre, page).content();
+    }
+
+    public MovieSearchPageResponse getMoviesByGenrePage(String genre, int page) {
         String lockKey = "GENRE|" + (genre == null ? "" : genre.trim());
         Object lock = CACHE_LOCKS[Math.floorMod(lockKey.hashCode(), CACHE_LOCKS.length)];
         synchronized (lock) {
@@ -1615,33 +1607,23 @@ public class MovieService {
         }
     }
 
-    private List<MovieSearchResponse> getMoviesByGenreInternal(String genre, int page) {
-
+    private MovieSearchPageResponse getMoviesByGenreInternal(String genre, int page) {
         if (isBlank(genre) || page < 1) {
             throw new IllegalArgumentException("장르와 페이지 번호를 확인해주세요.");
         }
-
         String normalizedGenre = normalizeGenre(genre);
         org.springframework.data.domain.Page<Movie> databasePage = movieRepository
                 .findByGenreContainingIgnoreCaseOrderByReleaseDateDescMovieCodeAsc(
-                        normalizedGenre,
-                        org.springframework.data.domain.PageRequest.of(page - 1, GENRE_PAGE_SIZE));
-
-        if (!databasePage.isEmpty()) {
-            List<MovieSearchResponse> pageMovies = databasePage.getContent().stream()
-                    .map(movie -> new MovieSearchResponse(
-                            movie.getMovieCode(),
-                            movie.getTitle(),
-                            movie.getReleaseDate() == null ? "" : movie.getReleaseDate(),
-                            movie.getGenre() == null ? "" : movie.getGenre(),
-                            movie.getDirector() == null ? "" : movie.getDirector()))
-                    .toList();
-            enqueuePosterSearches(pageMovies);
-            return pageMovies;
-        }
-
-        // 전체 수집은 기존 카탈로그 배치가 담당하며 빈 DB 조회 결과로 수집을 시작하지 않는다.
-        return List.of();
+                        normalizedGenre, org.springframework.data.domain.PageRequest.of(page - 1, GENRE_PAGE_SIZE));
+        List<MovieSearchResponse> pageMovies = databasePage.getContent().stream()
+                .map(movie -> new MovieSearchResponse(movie.getMovieCode(), movie.getTitle(),
+                        movie.getReleaseDate(), movie.getGenre() == null ? "" : movie.getGenre(),
+                        movie.getDirector() == null ? "" : movie.getDirector()))
+                .toList();
+        if (!pageMovies.isEmpty()) enqueuePosterSearches(pageMovies);
+        // 조회 종료는 현재 DB 결과 기준이며 카탈로그 전체 수집 완료를 뜻하지 않는다.
+        return new MovieSearchPageResponse(pageMovies, page, GENRE_PAGE_SIZE,
+                (int) Math.min(Integer.MAX_VALUE, databasePage.getTotalElements()), databasePage.hasNext());
     }
 
     // 포스터 조회 API

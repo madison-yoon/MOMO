@@ -4,6 +4,7 @@ import SafeImage from "./SafeImage";
 import AxiosApi, { getAccessToken, restoreAuthSession } from "../../api/AxiosApi";
 import { getFavoriteMovies } from "../../utils/favorites";
 import { resolvePosterUrl } from "../../utils/mediaUrl";
+import { normalizeReleaseDate } from "../../utils/releaseDate";
 import { getPosterPollDelay } from "../../utils/posterPolling";
 import { safeRequestFailure } from "../../utils/safeRequestFailure";
 
@@ -76,11 +77,11 @@ export default function TodayRecommend() {
       for (const candidate of Array.isArray(candidates) ? candidates : []) {
         if (!alive() || selected.length >= 4) break;
         const code = String(candidate?.movieCode || "");
-        if (!isValidMovieCode(code) || !candidate.title?.trim() || !/^\d{8}$/.test(candidate.releaseDate || "") || excluded.has(code) || checked.has(code)) continue;
+        if (!isValidMovieCode(code) || !candidate.title?.trim() || !normalizeReleaseDate(candidate.releaseDate) || excluded.has(code) || checked.has(code)) continue;
         checked.add(code);
         try {
           const rating = await AxiosApi.movieRating(code, controller.signal);
-          if (alive() && (rating.data?.myRating ?? null) === null) selected.push(candidate);
+          if (alive() && (rating.data?.myRating ?? null) === null) selected.push({ ...candidate, releaseDate: normalizeReleaseDate(candidate.releaseDate) });
         } catch (requestError) {
           if (!alive()) throw requestError;
           // 평가 여부를 확인하지 못한 영화는 기존 정책처럼 후보에서 제외한다.

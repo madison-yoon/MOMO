@@ -59,6 +59,57 @@ class MovieServiceRecommendationRefreshTest {
         assertEquals("오래된 흥행작", recommendations.get(0).get("title"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"20161207", "2016-12-07"})
+    void recommendsBothLegacyDateFormatsWithoutChangingStoredData(String storedDate) {
+        MovieRepository repository = mock(MovieRepository.class);
+        Movie movie = new Movie("20167904", "legacy", "", "", "", "드라마", "", "", "");
+        org.springframework.test.util.ReflectionTestUtils.setField(movie, "releaseDate", storedDate);
+        movie.markBoxOfficeEntered(2, "20261201");
+        when(repository.findByBoxOfficeEnteredTrueOrderByBestBoxOfficeRankAscLastBoxOfficeDateDesc())
+                .thenReturn(List.of(movie));
+        when(repository.findById("20167904")).thenReturn(Optional.of(movie));
+        var result = createService(repository).getBoxOfficeRecommendations(null);
+        assertEquals(1, result.size());
+        assertEquals("20161207", result.get(0).get("releaseDate"));
+        assertEquals(storedDate, movie.getReleaseDate());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"20260230", "2026-02-30", "", "bad-date"})
+    void invalidLegacyDatesAreExcludedWithoutErrors(String storedDate) {
+        MovieRepository repository = mock(MovieRepository.class);
+        Movie movie = new Movie("20167904", "legacy", "", "", "", "드라마", "", "", "");
+        org.springframework.test.util.ReflectionTestUtils.setField(movie, "releaseDate", storedDate);
+        movie.markBoxOfficeEntered(2, "20261201");
+        when(repository.findByBoxOfficeEnteredTrueOrderByBestBoxOfficeRankAscLastBoxOfficeDateDesc())
+                .thenReturn(List.of(movie));
+        assertTrue(createService(repository).getBoxOfficeRecommendations(null).isEmpty());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void preservesInclusiveThreeMonthCutoffAndRankExclusion(boolean isoFormat) {
+        MovieRepository repository = mock(MovieRepository.class);
+        java.time.LocalDate cutoff = java.time.LocalDate.now().minusMonths(3);
+        var format = isoFormat ? java.time.format.DateTimeFormatter.ISO_LOCAL_DATE
+                : java.time.format.DateTimeFormatter.BASIC_ISO_DATE;
+        Movie eligible = new Movie("20260001", "at cutoff", "", "", "", "드라마", "", "", "");
+        Movie recent = new Movie("20260002", "too recent", "", "", "", "드라마", "", "", "");
+        Movie top = new Movie("20260003", "current top", "", "", "", "드라마", "", "", "");
+        org.springframework.test.util.ReflectionTestUtils.setField(eligible, "releaseDate", cutoff.format(format));
+        org.springframework.test.util.ReflectionTestUtils.setField(recent, "releaseDate", cutoff.plusDays(1).format(format));
+        org.springframework.test.util.ReflectionTestUtils.setField(top, "releaseDate", cutoff.minusDays(1).format(format));
+        eligible.markBoxOfficeEntered(2, "20261201");
+        recent.markBoxOfficeEntered(2, "20261201");
+        top.markBoxOfficeEntered(1, "20261201");
+        when(repository.findByBoxOfficeEnteredTrueOrderByBestBoxOfficeRankAscLastBoxOfficeDateDesc())
+                .thenReturn(List.of(eligible, recent, top));
+        when(repository.findById("20260001")).thenReturn(Optional.of(eligible));
+        var results = createService(repository).getBoxOfficeRecommendations(null);
+        assertEquals(List.of("20260001"), results.stream().map(m -> m.get("movieCode")).toList());
+    }
+
     private MovieService createService(MovieRepository movieRepository) {
         return createService(movieRepository, mock(KobisApiClient.class));
     }

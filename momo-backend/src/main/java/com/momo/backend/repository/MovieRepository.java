@@ -62,7 +62,14 @@ public interface MovieRepository extends JpaRepository<Movie, String> {
                 .anyMatch(genre::equalsIgnoreCase);
     }
 
-    Page<Movie> findByGenreContainingIgnoreCaseOrderByReleaseDateDescMovieCodeAsc(String genre, Pageable pageable);
+    // 기존 두 날짜 형식도 같은 개봉일로 정렬하며 원본 행은 변경하지 않는다.
+    @Query("""
+            select movie from Movie movie
+             where locate(lower(:genre), lower(movie.genre)) > 0
+             order by replace(trim(movie.releaseDate), '-', '') desc, movie.movieCode asc
+            """)
+    Page<Movie> findByGenreContainingIgnoreCaseOrderByReleaseDateDescMovieCodeAsc(
+            @Param("genre") String genre, Pageable pageable);
 
     List<Movie> findByBoxOfficeEnteredTrueAndGenreContainingIgnoreCaseOrderByBestBoxOfficeRankAscLastBoxOfficeDateDesc(
             String genre

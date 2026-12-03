@@ -189,11 +189,13 @@ public class MovieController {
         }
 
         @GetMapping("/genre")
-        public ResponseEntity<List<MovieSearchResponse>> getMoviesByGenre(
+        public ResponseEntity<?> getMoviesByGenre(
                         @RequestParam String genre,
-                        @RequestParam(defaultValue = "1") int page) {
-
-                return ResponseEntity.ok(
-                                movieService.getMoviesByGenre(genre, page));
+                        @RequestParam(defaultValue = "1") int page,
+                        @RequestParam(defaultValue = "false") boolean includePageInfo) {
+                // 기존 클라이언트는 배열 계약을 유지하고 검색 화면만 페이지 정보를 요청한다.
+                return ResponseEntity.ok(includePageInfo
+                                ? movieService.getMoviesByGenrePage(genre, page)
+                                : movieService.getMoviesByGenre(genre, page));
         }
 }

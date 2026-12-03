@@ -143,6 +143,22 @@ class MovieGenreRequestTest {
         verifyNoInteractions(kobis, kmdb, tmdb, persistence);
     }
 
+    @Test void optInPageInfoReportsTheActualLastPageWithoutBreakingLegacyArrays() throws Exception {
+        var entries = java.util.stream.IntStream.rangeClosed(1, 10)
+                .mapToObj(i -> new Movie(String.format("2026%04d", i), "movie", "", "20240101", "", "드라마", "", "", "")).toList();
+        when(movies.findByGenreContainingIgnoreCaseOrderByReleaseDateDescMovieCodeAsc(eq("드라마"), any()))
+                .thenReturn(new PageImpl<>(entries, PageRequest.of(0, 10), 10));
+        var mvc = MockMvcBuilders.standaloneSetup(new MovieController(mock(ReviewService.class), service,
+                mock(PersonService.class), tmdb)).build();
+        mvc.perform(get("/api/movies/genre").param("genre", "드라마").param("includePageInfo", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.length()").value(10))
+                .andExpect(jsonPath("$.hasNext").value(false)).andExpect(jsonPath("$.totalCount").value(10))
+                .andExpect(jsonPath("$.page").value(1));
+        mvc.perform(get("/api/movies/genre").param("genre", "드라마"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(10));
+        verifyNoInteractions(kobis, kmdb, tmdb, persistence);
+    }
+
     @Test void defaultGenrePolicyCoversMoreThanTheHomeButtonsWithoutDiscoveryQueries() {
         for (String genre : MovieGenrePolicy.SUPPORTED_GENRES) {
             assertTrue(service.getMoviesByGenre(genre, 1).isEmpty());

@@ -519,11 +519,12 @@ const AxiosApi = {
   },
 
   // 7. 장르별 영화 목록 조회
-  moviesByGenre: async (genre, page, signal) => {
+  moviesByGenre: async (genre, page, signal, includePageInfo = false) => {
     return await axios.get(`${HM_DOMAIN}/api/movies/genre`, {
       params: {
         genre,
         page,
+        ...(includePageInfo ? { includePageInfo: true } : {}),
       },
       signal,
     });
@@ -554,11 +555,11 @@ const AxiosApi = {
     );
   },
 
-  moviePosterStatuses: async (movieCodes, signal) => {
+  moviePosterStatuses: async (movieCodes, signal, timeout) => {
     return await axios.post(
       `${HM_DOMAIN}/api/movies/posters/status`,
       movieCodes,
-      { signal },
+      { signal, ...(timeout ? { timeout } : {}) },
     );
   },
 
