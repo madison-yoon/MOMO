@@ -1,5 +1,7 @@
 package com.momo.backend.dto.movie;
 
+import com.momo.backend.util.MovieReleaseDate;
+
 import java.util.List;
 
 // 영화 상세정보 응답 DTO
@@ -15,4 +17,7 @@ public record MovieDetailResponse(
         String watchGrade,      // 관람등급
         String overview         // 영화 줄거리
 ) {
+    public MovieDetailResponse {
+        releaseDate = MovieReleaseDate.normalize(releaseDate);
+    }
 }

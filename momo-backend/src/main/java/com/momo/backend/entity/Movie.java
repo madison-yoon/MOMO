@@ -1,6 +1,7 @@
 package com.momo.backend.entity;
 
 import jakarta.persistence.*;
+import com.momo.backend.util.MovieReleaseDate;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -145,7 +146,7 @@ public class Movie {
         this.movieCode = movieCode;
         this.title = title;
         this.titleEn = titleEn;
-        this.releaseDate = releaseDate;
+        this.releaseDate = MovieReleaseDate.normalize(releaseDate);
         this.showTime = showTime;
         this.genre = genre;
         this.director = director;
@@ -179,10 +180,12 @@ public class Movie {
             String titleEn, String releaseDate, String showTime, String genre,
             String director, String actors, String watchGrade, String source) {
 
+        String currentDate = MovieReleaseDate.normalize(this.releaseDate);
+        String candidateDate = MovieReleaseDate.normalize(releaseDate);
         boolean changed = false;
 
         changed |= isFillable(this.titleEn, titleEn);
-        changed |= isFillable(this.releaseDate, releaseDate);
+        changed |= isFillable(currentDate, candidateDate);
         changed |= isFillable(this.showTime, showTime);
         changed |= isFillable(this.genre, genre);
         changed |= isFillable(this.director, director);
@@ -190,7 +193,7 @@ public class Movie {
         changed |= isFillable(this.watchGrade, watchGrade);
 
         this.titleEn = fillMissing(this.titleEn, titleEn);
-        this.releaseDate = fillMissing(this.releaseDate, releaseDate);
+        this.releaseDate = fillMissing(currentDate, candidateDate);
         this.showTime = fillMissing(this.showTime, showTime);
         this.genre = fillMissing(this.genre, genre);
         this.director = fillMissing(this.director, director);

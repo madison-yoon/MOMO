@@ -48,6 +48,20 @@ class MovieGenreRepositoryTest {
         assertTrue(movies.findByGenreContainingIgnoreCaseOrderByReleaseDateDescMovieCodeAsc("드라마", PageRequest.of(0, 10)).isEmpty());
     }
 
+    @Test void mixedLegacyFormatsKeepChronologicalPagingAndTieBreakWithoutRewritingRows() {
+        Movie newer = new Movie("20260002", "newer", "", "", "", "드라마", "", "", "");
+        org.springframework.test.util.ReflectionTestUtils.setField(newer, "releaseDate", "2024-12-01");
+        movies.saveAndFlush(newer);
+        save("20260001", "20241201", "드라마");
+        save("20260003", "20240202", "드라마");
+        var first = movies.findByGenreContainingIgnoreCaseOrderByReleaseDateDescMovieCodeAsc("드라마", PageRequest.of(0, 2));
+        var second = movies.findByGenreContainingIgnoreCaseOrderByReleaseDateDescMovieCodeAsc("드라마", PageRequest.of(1, 2));
+        assertEquals(java.util.List.of("20260001", "20260002"), first.map(Movie::getMovieCode).getContent());
+        assertTrue(first.hasNext());
+        assertEquals("20260003", second.getContent().getFirst().getMovieCode());
+        assertEquals("2024-12-01", movies.findById("20260002").orElseThrow().getReleaseDate());
+    }
+
     private void save(String code, String date, String genre) {
         movies.saveAndFlush(new Movie(code, "movie", "", date, "", genre, "", "", ""));
     }

@@ -15,6 +15,7 @@ import {
 } from "../styles/legacy/Search.styles";
 
 import AxiosApi from "../api/AxiosApi";
+import SafeImage from "../components/common/SafeImage";
 import FavoriteStar from "../components/common/FavoriteStar";
 import { formatReleaseDate } from "../utils/releaseDate";
 import { resolvePosterUrl } from "../utils/mediaUrl";
@@ -25,7 +26,7 @@ import { resolvePosterUrl } from "../utils/mediaUrl";
 // 상세 페이지에서 뒤로 왔을 때 API 재호출 방지
 
 const getSearchCacheKey = (value, isGenreMode) => {
-  return `momo-search-${isGenreMode ? "genre" : "keyword"}-${value}`;
+  return `momo-search-v2-${isGenreMode ? "genre" : "keyword"}-${value}`;
 };
 
 const getSearchCache = (value, isGenreMode) => {
@@ -51,7 +52,12 @@ const saveSearchCache = (value, isGenreMode, data) => {
 
 // 영화 카드
 
-function MovieItem({ movie, index, posterUrl, onClick, onImageError }) {
+const isPosterPending = (status) => !["success", "failed", "timeout", "unavailable"].includes(status);
+const posterFallbackText = (status) => status === "timeout" ? "포스터 확인 지연"
+  : status === "failed" ? "포스터 수집 실패"
+  : isPosterPending(status) ? "포스터 준비 중" : "포스터 정보 없음";
+
+function MovieItem({ movie, index, posterUrl, posterStatus, onClick, onImageError }) {
   // 영화 카드 키보드 접근
   const handleCardKeyDown = (event) => {
     if (event.target !== event.currentTarget) return;
@@ -68,14 +74,17 @@ function MovieItem({ movie, index, posterUrl, onClick, onImageError }) {
   {"role":"button","tabIndex":0,"style":{
           animationDelay: `${(index % 20) * 20}ms`,
         },"onClick":() => onClick(movie.movieCode),"onKeyDown":handleCardKeyDown,"aria-label":`${movie.title} 상세 페이지`},
-  posterUrl &&
-    React.createElement(
+  React.createElement(
       Poster,
       { className: "archive-search-poster" },
       React.createElement(
-        "img",
+        SafeImage,
         {
           src: resolvePosterUrl(posterUrl),
+          fallback: React.createElement("div", {
+            role: "img", "aria-label": `${movie.title} 포스터`,
+            style: { display: "grid", placeItems: "center", height: "100%", textAlign: "center", padding: 12 },
+          }, posterFallbackText(posterStatus)),
           alt: `${movie.title} 포스터`,
           loading: "lazy",
           onError: () => onImageError(movie.movieCode),
@@ -147,6 +156,7 @@ function Search() {
     isGenreMode,
   });
 
+  const moviesRef = useRef([]);
   const pageRef = useRef(1);
   const hasNextRef = useRef(false);
 
@@ -172,7 +182,7 @@ function Search() {
   const handlePosterImageError = useCallback((movieCode) => {
     setPosterStatuses((prev) => ({
       ...prev,
-      [movieCode]: "failed",
+      [movieCode]: "unavailable",
     }));
 
     setPosterUrls((prev) => ({
@@ -215,6 +225,7 @@ function Search() {
               currentSearch.value,
               page,
               controller.signal,
+              true,
             )
           : await AxiosApi.movieSearch(
               currentSearch.value,
@@ -234,51 +245,43 @@ function Search() {
 
         const data = response.data;
 
-        const newMovies = currentSearch.isGenreMode
-          ? Array.isArray(data)
-            ? data
-            : []
-          : Array.isArray(data.content)
-            ? data.content
-            : [];
+        const newMovies = Array.isArray(data) ? data : Array.isArray(data.content) ? data.content : [];
 
         const validMovies = newMovies.filter(
           (movie) => movie.movieCode && movie.title,
         );
 
-        // 영화 후보 목록에 추가
-        setMovies((prevMovies) => {
-          const existingCodes = new Set(
-            prevMovies.map((movie) => movie.movieCode),
-          );
-
-          const uniqueMovies = validMovies.filter(
-            (movie) => !existingCodes.has(movie.movieCode),
-          );
-
-          if (page === 1) {
-            return uniqueMovies;
-          }
-
-          return [...prevMovies, ...uniqueMovies];
+        // 같은 응답 안과 이전 페이지 양쪽에서 중복을 제거한다.
+        const existingCodes = new Set(page === 1 ? [] : moviesRef.current.map(movie => movie.movieCode));
+        const uniqueMovies = validMovies.filter(movie => {
+          if (existingCodes.has(movie.movieCode)) return false;
+          existingCodes.add(movie.movieCode);
+          return true;
         });
+        const nextMovies = page === 1 ? uniqueMovies : [...moviesRef.current, ...uniqueMovies];
+        moviesRef.current = nextMovies;
+        setMovies(nextMovies);
 
-        // 새 영화의 포스터 상태 초기화
+        // 이미 제공된 정상 포스터는 상태 조회를 기다리지 않고 사용한다.
+        const readyPosters = Object.fromEntries(uniqueMovies
+          .filter(movie => movie.posterUrl?.trim() && !/cineq|cinestation/i.test(movie.posterUrl))
+          .map(movie => [movie.movieCode, movie.posterUrl.trim()]));
+        setPosterUrls(prev => ({ ...prev, ...readyPosters }));
         setPosterStatuses((prev) => {
           const next = { ...prev };
 
-          validMovies.forEach((movie) => {
+          uniqueMovies.forEach((movie) => {
             if (!next[movie.movieCode]) {
-              next[movie.movieCode] = "loading";
+              next[movie.movieCode] = readyPosters[movie.movieCode] ? "success" : "loading";
             }
           });
 
           return next;
         });
 
-        const nextPageAvailable = currentSearch.isGenreMode
-          ? newMovies.length === 10
-          : data.hasNext === true;
+        // 새 서버는 명시적인 hasNext를 제공한다. 배열 응답은 이전 서버 호환용이다.
+        const serverHasNext = Array.isArray(data) ? newMovies.length === 10 : data.hasNext === true;
+        const nextPageAvailable = serverHasNext && uniqueMovies.length > 0;
 
         setHasNext(nextPageAvailable);
         hasNextRef.current = nextPageAvailable;
@@ -323,12 +326,12 @@ function Search() {
     const MAX_POLL_ATTEMPTS = 4;
     let pollAttempt = 0;
 
-    const markRemainingPostersFailed = () => {
+    const markRemainingPostersDelayed = () => {
       const remaining = {};
       movies.forEach((movie) => {
         const status = posterStatusesRef.current[movie.movieCode];
-        if (status !== "success" && status !== "failed") {
-          remaining[movie.movieCode] = "failed";
+        if (isPosterPending(status)) {
+          remaining[movie.movieCode] = "timeout";
         }
       });
       if (Object.keys(remaining).length > 0) {
@@ -339,7 +342,7 @@ function Search() {
     const scheduleNextPoll = () => {
       if (cancelled || controller.signal.aborted) return;
       if (pollAttempt >= MAX_POLL_ATTEMPTS) {
-        markRemainingPostersFailed();
+        markRemainingPostersDelayed();
         return;
       }
       const delay = Math.min(
@@ -356,7 +359,7 @@ function Search() {
       const pendingMovies = movies.filter((movie) => {
         const status = posterStatusesRef.current[movie.movieCode];
 
-        return status !== "success" && status !== "failed";
+        return isPosterPending(status);
       });
 
       const validPendingMovies = pendingMovies.filter((movie) =>
@@ -371,7 +374,7 @@ function Search() {
         if (invalidMovies.length > 0) {
           const invalidStatuses = {};
           invalidMovies.forEach((movie) => {
-            invalidStatuses[movie.movieCode] = "failed";
+            invalidStatuses[movie.movieCode] = "unavailable";
           });
           setPosterStatuses((prev) => ({ ...prev, ...invalidStatuses }));
         }
@@ -379,7 +382,7 @@ function Search() {
       }
 
       if (pollAttempt >= MAX_POLL_ATTEMPTS) {
-        markRemainingPostersFailed();
+        markRemainingPostersDelayed();
         return;
       }
       pollAttempt += 1;
@@ -395,6 +398,7 @@ function Search() {
           const response = await AxiosApi.moviePosterStatuses(
             batch,
             controller.signal,
+            8000,
           );
 
           if (cancelled || controller.signal.aborted) return;
@@ -413,7 +417,7 @@ function Search() {
         const nextUrls = {};
 
         invalidMovies.forEach((movie) => {
-          nextStatuses[movie.movieCode] = "failed";
+          nextStatuses[movie.movieCode] = "unavailable";
           nextUrls[movie.movieCode] = "";
         });
 
@@ -422,8 +426,8 @@ function Search() {
           const item = statusMap.get(movie.movieCode);
 
           if (!item) {
-            // 상태가 없는 결과도 포스터 확인 실패로 종료해 검색 결과에 남기지 않는다.
-            nextStatuses[movie.movieCode] = "failed";
+            // 상태가 없는 포스터도 영화 카드와 분리하여 대체 UI로 표시한다.
+            nextStatuses[movie.movieCode] = "unavailable";
             nextUrls[movie.movieCode] = "";
             return;
           }
@@ -442,10 +446,10 @@ function Search() {
             blockedUrl ||
             (status === "SUCCESS" && !url)
           ) {
-            nextStatuses[movie.movieCode] = "failed";
+            nextStatuses[movie.movieCode] = status === "FAILED" ? "failed" : "unavailable";
             nextUrls[movie.movieCode] = "";
           } else {
-            nextStatuses[movie.movieCode] = "loading";
+            nextStatuses[movie.movieCode] = status === "PROCESSING" ? "processing" : "pending";
           }
         });
 
@@ -467,7 +471,7 @@ function Search() {
             nextStatuses[movie.movieCode] ||
             posterStatusesRef.current[movie.movieCode];
 
-          return nextStatus !== "success" && nextStatus !== "failed";
+          return isPosterPending(nextStatus);
         });
 
         if (hasPending && !cancelled) {
@@ -517,6 +521,7 @@ function Search() {
     pageRef.current = 1;
     hasNextRef.current = false;
 
+    moviesRef.current = [];
     setMovies([]);
     setPosterStatuses({});
     setPosterUrls({});
@@ -534,8 +539,11 @@ function Search() {
     const cached = getSearchCache(searchValue, isGenreMode);
 
     if (cached) {
-      setMovies(cached.movies || []);
-      setPosterStatuses(cached.posterStatuses || {});
+      moviesRef.current = cached.movies || [];
+      setMovies(moviesRef.current);
+      // 조회 시간 초과는 수집 실패가 아니므로 화면에 돌아오면 제한적으로 재확인한다.
+      setPosterStatuses(Object.fromEntries(Object.entries(cached.posterStatuses || {})
+        .map(([code, status]) => [code, status === "timeout" ? "loading" : status])));
       setPosterUrls(cached.posterUrls || {});
 
       hasNextRef.current = cached.hasNext === true;
@@ -569,7 +577,7 @@ function Search() {
   // 현재 검색 목록 임시 저장 (수정 11-05)
 
   useEffect(() => {
-    if (!searchValue || initialLoading || movies.length === 0) {
+    if (!searchValue || initialLoading || movies.length === 0 || movies !== moviesRef.current) {
       return;
     }
 
@@ -590,20 +598,8 @@ function Search() {
     initialLoading,
   ]);
 
-  // 포스터 대기 영화 수
-
-  const pendingCount = movies.filter((movie) => {
-    const status = posterStatuses[movie.movieCode];
-
-    return status !== "success" && status !== "failed";
-  }).length;
-
-  // 포스터 파일이 실제로 확인된 영화만 검색 결과로 노출한다.
-  // 포스터가 없거나 파일 로딩에 실패한 작품은 카드 전체를 표시하지 않는다.
-  const displayMovies = movies.filter((movie) =>
-    posterStatuses[movie.movieCode] === "success"
-    && Boolean(posterUrls[movie.movieCode]?.trim())
-  );
+  // 포스터 상태와 관계없이 서버에서 조회된 영화 정보를 먼저 표시한다.
+  const displayMovies = movies;
 
   // 무한 스크롤
 
@@ -641,7 +637,6 @@ function Search() {
     hasNext,
     initialLoading,
     loadingMore,
-    pendingCount,
     movies.length,
     loadPage,
   ]);
@@ -716,7 +711,7 @@ function Search() {
       SearchMessage,
       null,
       (isGenreMode
-                  ? "선택한 장르의 영화가 없습니다."
+                  ? "현재 DB에 등록된 해당 장르의 영화가 없습니다."
                   : "검색 결과가 없습니다.")
     )
         ) : (
@@ -734,6 +729,7 @@ function Search() {
               movie,
               index,
               posterUrl: posterUrls[movie.movieCode],
+              posterStatus: posterStatuses[movie.movieCode],
               onClick: handleMovieClick,
               onImageError: handlePosterImageError,
             }
@@ -767,25 +763,11 @@ function Search() {
                   )
           )
                 )),
-      (displayMovies.length === 0 && pendingCount > 0 && (
-                  React.createElement(
-            SearchMessage,
-            null,
-            "포스터가 확인된 영화를 불러오고 있습니다."
-          )
-                )),
-      (!hasNext && !loadingMore && movies.length > 0 && displayMovies.length === 0 && pendingCount === 0 && (
-                  React.createElement(
-            SearchMessage,
-            null,
-            "표시할 포스터가 있는 영화가 없습니다."
-          )
-                )),
       (!hasNext && !loadingMore && displayMovies.length > 0 && (
                   React.createElement(
             LoadingMessage,
             null,
-            "현재 제공되는 영화 목록을 모두 불러왔습니다."
+            isGenreMode ? "현재 DB에 등록된 해당 장르의 조회 결과를 모두 표시했습니다." : "현재 검색 조건의 조회 결과를 모두 표시했습니다."
           )
                 ))
     )

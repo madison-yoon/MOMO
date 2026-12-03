@@ -67,6 +67,31 @@ describe("TodayRecommend poster recovery", () => {
     jest.clearAllMocks();
   });
 
+  test.each(["20161207", "2016-12-07"])("accepts recommendation date %s", async (date) => {
+    AxiosApi.boxOfficeRecommendations.mockResolvedValue({ data: [{ movieCode: "20167904", title: "legacy recommendation", releaseDate: date, posterUrl: "/posters/saved.jpg" }] });
+    render(React.createElement(TodayRecommend));
+    await act(async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); });
+    expect(screen.getByRole("heading", { name: "legacy recommendation" })).toBeInTheDocument();
+  });
+
+  test.each(["20260230", "2026-02-30", ""])("excludes invalid recommendation date %s", async (date) => {
+    AxiosApi.boxOfficeRecommendations.mockResolvedValue({ data: [{ movieCode: "20167904", title: "invalid recommendation", releaseDate: date }] });
+    render(React.createElement(TodayRecommend));
+    await act(async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); });
+    expect(AxiosApi.movieRating).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "invalid recommendation" })).not.toBeInTheDocument();
+  });
+
+  test.each(["20161207", "2016-12-07"])("still excludes already rated movies for date %s", async (date) => {
+    AxiosApi.boxOfficeRecommendations.mockResolvedValue({ data: [{ movieCode: "20167904", title: "rated recommendation", releaseDate: date }] });
+    AxiosApi.movieRating.mockResolvedValue({ data: { myRating: "LIKE" } });
+    render(React.createElement(TodayRecommend));
+    await act(async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); });
+    expect(AxiosApi.movieRating).toHaveBeenCalledWith("20167904", expect.anything());
+    expect(screen.queryByRole("heading", { name: "rated recommendation" })).not.toBeInTheDocument();
+    expect(AxiosApi.movieDetail).not.toHaveBeenCalled();
+  });
+
   test("requests a missing poster and refreshes the recommendation when it is ready", async () => {
     render(React.createElement(TodayRecommend));
 

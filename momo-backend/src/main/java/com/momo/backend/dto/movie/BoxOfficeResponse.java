@@ -1,5 +1,7 @@
 package com.momo.backend.dto.movie;
 
+import com.momo.backend.util.MovieReleaseDate;
+
 // 일별 박스오피스 응답 DTO
 public record BoxOfficeResponse(
         int rank,              // 박스오피스 순위
@@ -10,4 +12,7 @@ public record BoxOfficeResponse(
         String totalAudience,   // 누적 관객 수
         String posterUrl
 ) {
+    public BoxOfficeResponse {
+        releaseDate = MovieReleaseDate.normalize(releaseDate);
+    }
 }
