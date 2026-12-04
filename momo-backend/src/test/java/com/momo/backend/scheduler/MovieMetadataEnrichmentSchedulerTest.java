@@ -3,6 +3,7 @@ package com.momo.backend.scheduler;
 import com.momo.backend.entity.Movie;
 import com.momo.backend.repository.MovieRepository;
 import com.momo.backend.service.MovieService;
+import com.momo.backend.service.MovieMaintenance;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Pageable;
 import java.time.LocalDateTime;
@@ -15,7 +16,12 @@ import static org.mockito.Mockito.*;
 class MovieMetadataEnrichmentSchedulerTest {
     MovieRepository movies = mock(MovieRepository.class);
     MovieService service = mock(MovieService.class);
-    MovieMetadataEnrichmentScheduler scheduler = new MovieMetadataEnrichmentScheduler(movies, service);
+    MovieMaintenance maintenance = mock(MovieMaintenance.class);
+    MovieMetadataEnrichmentScheduler scheduler = new MovieMetadataEnrichmentScheduler(movies, service, maintenance);
+    @org.junit.jupiter.api.BeforeEach void approveRun() {
+        when(maintenance.begin(MovieMaintenance.Job.METADATA)).thenAnswer(call ->
+                new MovieMaintenance.Run(1, java.time.Duration.ofSeconds(30), java.util.Map.of("KOBIS", 5L)));
+    }
 
     @Test void rejectsNullAndBlankCodesWithoutCallingDetailService() {
         List<Movie> candidates = new ArrayList<>();
@@ -29,6 +35,8 @@ class MovieMetadataEnrichmentSchedulerTest {
     }
 
     @Test void failureDoesNotPreventNextValidCandidate() {
+        when(maintenance.begin(MovieMaintenance.Job.METADATA)).thenAnswer(call ->
+                new MovieMaintenance.Run(2, java.time.Duration.ofSeconds(30), java.util.Map.of("KOBIS", 5L)));
         when(movies.findMoviesNeedingMetadata(any(), any())).thenReturn(List.of(movie("20260001"), movie("20260002")));
         when(service.getMovieDetail("20260001")).thenThrow(new IllegalStateException("외부 조회 실패"));
         assertDoesNotThrow(scheduler::enrichMissingMovieDetails);
@@ -48,6 +56,19 @@ class MovieMetadataEnrichmentSchedulerTest {
         assertEquals(0, page.getValue().getPageNumber());
         assertEquals(1, page.getValue().getPageSize());
         verifyNoInteractions(service);
+    }
+
+    @Test void configuredItemLimitStopsEvenIfTheRepositoryReturnsExtraCandidates() {
+        when(movies.findMoviesNeedingMetadata(any(), any())).thenReturn(List.of(movie("20260001"), movie("20260002")));
+        scheduler.enrichMissingMovieDetails();
+        verify(service).getMovieDetail("20260001");
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test void unapprovedRunDoesNotReadCandidates() {
+        when(maintenance.begin(MovieMaintenance.Job.METADATA)).thenReturn(null);
+        scheduler.enrichMissingMovieDetails();
+        verifyNoInteractions(movies, service);
     }
 
     private Movie movie(String code) {

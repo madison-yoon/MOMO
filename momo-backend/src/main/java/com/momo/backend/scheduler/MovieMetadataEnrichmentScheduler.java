@@ -3,6 +3,7 @@ package com.momo.backend.scheduler;
 import com.momo.backend.entity.Movie;
 import com.momo.backend.repository.MovieRepository;
 import com.momo.backend.service.MovieService;
+import com.momo.backend.service.MovieMaintenance;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -21,15 +22,18 @@ public class MovieMetadataEnrichmentScheduler {
 
     private final MovieRepository movieRepository;
     private final MovieService movieService;
+    private final MovieMaintenance maintenance;
 
     // 외부 API 호출량을 제한하기 위해 60초마다 한 편만 처리한다.
     @Scheduled(fixedDelayString = "${momo.catalog.enrichment.delay-ms:60000}")
     public void enrichMissingMovieDetails() {
-        try (var trace = com.momo.backend.observability.ApiCallTrace.open(
+        var run = maintenance.begin(MovieMaintenance.Job.METADATA);
+        if (run == null) return;
+        try (var scope = run.attach(); var trace = com.momo.backend.observability.ApiCallTrace.open(
                 com.momo.backend.observability.ApiCallTrace.Source.SCHEDULER)) {
             List<Movie> movies = movieRepository.findMoviesNeedingMetadata(
                     LocalDateTime.now().minusHours(6),
-                    PageRequest.of(0, 1)
+                    PageRequest.of(0, run.maxItems())
             );
 
             for (Movie movie : movies) {
@@ -38,13 +42,18 @@ public class MovieMetadataEnrichmentScheduler {
                     log.warn("영화 상세정보 자동 보완 대상 제외: 영화 코드가 비어 있습니다.");
                     continue;
                 }
+                if (!run.tryStartItem()) break;
                 try {
                     movieService.getMovieDetail(movie.getMovieCode());
+                } catch (MovieMaintenance.Stopped stopped) {
+                    break;
                 } catch (Exception exception) {
                     log.warn("영화 상세정보 자동 보완 실패. movieCode={}",
                             movie.getMovieCode(), exception);
                 }
             }
+        } finally {
+            run.finishSubmission();
         }
     }
 }

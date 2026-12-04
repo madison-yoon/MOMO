@@ -201,3 +201,82 @@ Windows 마운트 권한 문제를 RAM/CPU 제한 완화로 우회하지 않는�
 - 최신 AWS Deploy run `46844449871`는 `EC2_INSTANCE_ID`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`가 GitHub Actions에 모두 빈 값으로 들어와 validation 단계에서 실패했다. AWS 인증 및 SSM 명령은 실행되지 않았고 EC2는 변경되지 않았다.
 - `.env`가 로컬 PC나 EC2에 존재해도 GitHub Actions runner는 해당 파일을 읽지 않는다. GitHub Repository variable `AWS_EC2_INSTANCE_ID`와 Repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`를 별도 등록한다.
 - 등록 후 Deploy workflow에서 SSM final status `Success` 및 HTTPS/API/OAuth/Firebase/WebSocket/RAG smoke checks가 성공해야 운영 배포 완료로 처리한다.
+
+
+## 영화 수집·보완 개발·운영 정책 (3-A·3-B)
+
+기존 PR #141의 승인 게이트를 모든 환경에 공통 적용하면 로컬 자동 작업도 멈추는 문제가 있어 개발/운영 정책을 분리한다. 실제 운영 수집·예산 확정·스케줄러 활성화·배포는 별도 승인이 필요하며, 운영 .env와 Micro 제한은 변경하지 않는다.
+
+### 환경 선택과 우회 방지
+
+| 환경 | 프로필 / 정책 | 기본 동작 |
+|---|---|---|
+| IDE | 기본 local / development | 기존 자동 작업과 일일 예산 0 기록 유지 |
+| 로컬 Compose | local / development 고정 | DEV 전용 변수 사용. 기존 운영 승인 변수에 의해 로컬 작업이 꺼지지 않음 |
+| 운영 Compose | production / approved 고정 | 기존 승인 게이트·양수 일일 예산·실행당 상한 필수. Micro 작업 플래그는 계속 비활성 |
+| 알 수 없는 활성 프로필 | approved가 코드 기본값 | 개발 정책으로 자동 전환하지 않음 |
+
+IDE의 기본 local 프로필은 application.properties의 spring.profiles.default로 지정한다. 명시적인 다른 활성 프로필이 있으면 기본 local은 적용되지 않는다. 운영 Compose는 SPRING_PROFILES_ACTIVE=production 및 MOMO_MAINTENANCE_POLICY=approved를 환경파일 보간 없이 고정하므로 공유 .env의 개발 설정으로 덮어쓸 수 없다. 운영에서 정책값이 누락되어도 production 프로필 파일과 코드 기본값이 approved를 선택한다. production이 포함된 프로필에서 development 정책을 지정하거나, local이 아닌 환경에서 development를 요청하면 기동 시 거부한다. production과 local 동시 활성화 및 잘못된 정책명도 거부한다.
+
+### 개발 호환성
+
+개발은 MOMO_DEV_MAINTENANCE_* 변수로만 선택적으로 제한한다. 실제 로컬 .env를 바꾸거나 가짜 API 예산을 넣을 필요가 없다. 기존 카탈로그 수집·상세 보완·포스터 재시도 플래그는 그대로 따른다.
+
+- 기본 실행량: 카탈로그 1페이지(100건), 상세 1건, 포스터 5건으로 기존 스케줄 실행 단위 유지.
+- 개발 시간 제한 0: 새 30초 제한을 적용하지 않음. 기존 개별 HTTP timeout은 유지.
+- 개발 실행당 호출 상한 0: 새 실행당 제한 없음. 기존 공급자 일일 예산이 양수이면 그 한도는 계속 적용.
+- 개발 포스터 실패 상한 0: 기존 실패 간격·재시도 동작 유지. 양수로 설정한 경우만 실패 상한 적용.
+- 개발 배치의 API 예산은 기존 호출자가 지정한 PREFETCH/USER_SEARCH 구분을 유지하며, 일일 예산 0은 기존처럼 호출량만 기록한다.
+- 개발에서도 명시적으로 양수 시간·호출·실패 상한을 지정할 수 있다. 동시 배치 중복 방지, cursor·claim/token 안전성은 공통 코드로 재사용한다.
+
+### 운영 승인 조건과 설정
+
+운영은 MOMO_MAINTENANCE_ENABLED=false가 기본이며, 필요한 공급자의 기존 일일 예산과 실행당 호출 상한이 모두 양수여야 시작한다. 실제 quota는 이 코드가 추정하거나 확정하지 않는다. 기존 한국 날짜·원자적 예약·독립 트랜잭션·90:10 예산 정책을 유지하고 운영 배치는 PREFETCH만 사용하여 사용자 10% 몫을 소비하지 않는다. 일반 사용자 요청은 유지보수 비활성/실행 상한 0 때문에 차단되지 않는다.
+
+| 설정 suffix | 운영 MOMO_MAINTENANCE_* 기본값 | 개발 MOMO_DEV_MAINTENANCE_* 기본값 |
+|---|---:|---:|
+| ENABLED | false | true |
+| MAX_DURATION_MS | 30000 | 0 |
+| CATALOG_MAX_PAGES | 1 | 1 |
+| METADATA_MAX_ITEMS | 1 | 1 |
+| POSTER_MAX_ITEMS | 5 | 5 |
+| POSTER_MAX_FAILURES | 3 | 0 |
+| MAX_KOBIS_CALLS / MAX_KMDB_CALLS / MAX_TMDB_CALLS | 각각 0: 작업 시작 금지 | 각각 0: 기존 동작 유지 |
+
+카탈로그는 KOBIS, 상세 보완은 KOBIS/KMDb/TMDb, 포스터는 KMDb/TMDb 예산이 필요하다. 운영 포스터 실패 상한 0을 무제한으로 해석하지 않고 해당 복구 실행을 차단한다. 운영 시간 제한 0도 승인 조건을 우회하지 못한다. 실제 공급자 quota·오늘 누적 사용량·사용자 요청 여유를 확인한 뒤 양수 값을 승인받는다.
+
+재시도마다 실행당 상한과 일일 예산을 확인하되 DB 잠금 재시도는 같은 HTTP 시도의 예약 과정이므로 실행당 HTTP 수를 추가로 세지 않는다. 예약/시도 기준의 보수적인 한도이며 성공 호출 횟수나 공급자 공식 quota, 금액 절대 상한을 대신하지 않는다. 이미지 다운로드 HTTP는 별도다.
+
+### 중단·재개와 작업 수명
+
+시간 제한을 설정한 실행은 협력적으로 중단한다. 새 페이지/영화/API를 시작하기 전 및 예산 예약 완료 후 확인하지만 진행 중인 HTTP·DB 저장을 강제로 취소하지 않으므로 실제 종료가 기존 timeout/저장 단위만큼 늦을 수 있다. 미완료 상세 보완은 저장 직전에도 확인한다.
+
+카탈로그 성공 페이지에서만 커서가 전진하고 실패·중단은 같은 페이지에서 재개한다. 부분 저장 후 재처리는 기존 영화 코드별 보완 저장으로 중복 INSERT를 방지한다. 상한은 한 스케줄 실행 단위이며 운영 누적 호출은 DB 일일 예산으로 제한한다.
+
+포스터 비동기 작업은 같은 실행의 호출 상한·deadline을 공유한다. 이전 배치의 제출·대기·실행 작업이 끝나기 전 동일 작업의 새 배치를 만들지 않는다. 작업 종료 후 새 실행은 허용하되 이전 실행의 소비 카운터를 초기화하지 않는다. scope 종료 후 ThreadLocal은 정리한다. 예산/시간 중단·큐 등록 실패는 자신의 claim만 반환하고 수집 실패로 누적하지 않는다.
+
+운영 FAILED 한도는 누적 실패 기준이며 매 실행·재시작으로 초기화하지 않는다. 한도 도달 행은 조회 단계에서 제외한다. 오래된 PROCESSING은 기존 10분 기준·조건부 claim으로 회수하고 이전 token의 늦은 결과를 거부한다. 성공 시 기존 실패 카운터 초기화를 유지한다. 한도 도달 작업을 SQL로 일괄 초기화하지 않는다.
+
+프로세스 재시작 시 메모리 실행 카운터는 사라지지만 DB cursor·포스터 상태/token·실패 수·일일 예산은 유지된다. 새 테이블이나 Flyway 변경은 없다.
+
+### 승인 후 운영 실행
+
+1. 코드 반영·배포를 별도 승인받는다. 로컬 호환성 보완 자체는 운영 실행 승인이 아니다.
+2. 공급자 quota·사용량·사용자 여유를 확인하여 필요한 일일/실행당 예산을 승인받는다.
+3. 로컬/운영 Compose는 각 환경의 설정을 Backend에 명시적으로 전달한다. 운영에는 DEV 변수를 주입하지 않는다.
+4. Micro의 기존 비활성 플래그를 바꿀 때는 deploy+micro+https 뒤의 승인된 마지막 환경 override에서 필요한 작업 하나만 선택한다. 모든 스케줄러를 함께 켜지 않는다.
+5. 실제 예약 증가량·cursor·claim/실패·파일과 메모리·Swap·OOM·응답 지연을 확인한다.
+6. 설정은 실시간 재로딩되지 않는다. 중단은 승인된 설정 변경·Backend 재생성 절차를 따르며 DB/Volume 삭제 없이 cursor와 claim 회수로 복구한다.
+
+최소 운영 작업 플래그 override 예시는 다음과 같다. 운영 .env는 Git에 넣지 않는다. 승인 게이트와 예산·상한 변수는 기본 운영 Compose가 이미 전달한다.
+
+```yaml
+services:
+  backend:
+    environment:
+      MOMO_CATALOG_SYNC_ENABLED: ${MOMO_CATALOG_SYNC_ENABLED:-false}
+      MOMO_CATALOG_ENRICHMENT_ENABLED: ${MOMO_CATALOG_ENRICHMENT_ENABLED:-false}
+      MOMO_POSTER_RETRY_ENABLED: ${MOMO_POSTER_RETRY_ENABLED:-false}
+```
+
+Micro와 향후 Small은 동일 approved 정책을 재사용하며 처리량만 승인된 설정으로 조정한다. 실제 데이터 확보·복구 완료 및 운영 MySQL 실연동은 별도 검증 대상이다.

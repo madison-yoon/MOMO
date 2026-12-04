@@ -38,10 +38,9 @@ public class MovieCatalogSyncService {
     private boolean enabled;
 
     @Transactional
-    public synchronized void syncNextPage() {
-        if (!enabled) {
-            return;
-        }
+    public synchronized boolean syncNextPage() {
+        MovieMaintenance.Run run = MovieMaintenance.current();
+        if (!enabled || run == null || !run.tryStartItem()) return false;
 
         LocalDateTime now = LocalDateTime.now(KOREA_ZONE);
 
@@ -53,7 +52,7 @@ public class MovieCatalogSyncService {
                 ));
 
         if (!state.canRetry(now)) {
-            return;
+            return false;
         }
 
         if (state.needsRecentSync(now)) {
@@ -63,7 +62,7 @@ public class MovieCatalogSyncService {
         }
 
         if (!state.isActive()) {
-            return;
+            return false;
         }
 
         try {
@@ -102,11 +101,16 @@ public class MovieCatalogSyncService {
 
             log.info("영화 카탈로그 수집 진행. phase={}, page={}/{}, pageCount={}, totalCount={}",
                     state.getPhase(), page, state.getTotalPages(), movies.size(), state.getTotalCount());
+            return true;
+        } catch (MovieMaintenance.Stopped stopped) {
+            // 성공하지 않은 페이지의 커서는 전진시키지 않는다.
+            return false;
         } catch (Exception exception) {
             state.recordFailure(exception.getMessage(), now);
             stateRepository.save(state);
             log.error("영화 카탈로그 수집 실패. phase={}, page={}. 1분 후 재시도합니다.",
                     state.getPhase(), state.getNextPage(), exception);
+            return false;
         }
     }
 

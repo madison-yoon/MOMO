@@ -30,6 +30,12 @@ public interface MoviePosterCacheRepository
             LocalDateTime updatedBefore
     );
 
+    // 실패 한도에 도달한 행이 조회 상한을 차지해 다른 작업을 막지 않도록 DB에서 제외한다.
+    @Query("select c from MoviePosterCache c where c.status = com.momo.backend.entity.PosterStatus.FAILED "
+            + "and c.retryCount < :maxFailures order by c.priority asc, c.updatedAt asc")
+    List<MoviePosterCache> findRetryableFailures(@Param("maxFailures") int maxFailures,
+            org.springframework.data.domain.Pageable pageable);
+
     // 여러 영화 코드에 해당하는 포스터 캐시를 한 번에 조회
     List<MoviePosterCache> findAllByMovieCodeIn(Collection<String> movieCodes);
 

@@ -1,6 +1,7 @@
 package com.momo.backend.scheduler;
 
 import com.momo.backend.service.MovieCatalogSyncService;
+import com.momo.backend.service.MovieMaintenance;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -12,13 +13,20 @@ import org.springframework.stereotype.Component;
 public class MovieCatalogSyncScheduler {
 
     private final MovieCatalogSyncService catalogSyncService;
+    private final MovieMaintenance maintenance;
 
     // 한 번에 100개씩만 수집해 외부 API 호출량을 제한하고, 서버 재시작 후에도 다음 페이지부터 이어간다.
     @Scheduled(fixedDelayString = "${momo.catalog.sync.delay-ms:5000}")
     public void collectNextCatalogPage() {
-        try (var trace = com.momo.backend.observability.ApiCallTrace.open(
+        var run = maintenance.begin(MovieMaintenance.Job.CATALOG);
+        if (run == null) return;
+        try (var scope = run.attach(); var trace = com.momo.backend.observability.ApiCallTrace.open(
                 com.momo.backend.observability.ApiCallTrace.Source.SCHEDULER)) {
-            catalogSyncService.syncNextPage();
+            for (int page = 0; page < run.maxItems() && run.isActive(); page++) {
+                if (!catalogSyncService.syncNextPage()) break;
+            }
+        } finally {
+            run.finishSubmission();
         }
     }
 }

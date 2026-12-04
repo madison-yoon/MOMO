@@ -89,3 +89,9 @@ test("홈을 떠나면 진행 중인 조회를 취소한다", async () => {
   unmount();
   expect(signal.aborted).toBe(true);
 });
+
+test.each(["20260601", "2026-06-01"])("박스오피스 개봉일 %s를 공통 형식으로 표시한다", async date => {
+  AxiosApi.dailyBoxOffice.mockResolvedValue({ data: [{ ...movie, releaseDate: date }] });
+  render(<Home />);
+  expect(await screen.findByText("2026.06.01")).toBeInTheDocument();
+});

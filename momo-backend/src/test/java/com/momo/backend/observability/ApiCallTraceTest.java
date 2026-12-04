@@ -109,10 +109,13 @@ class ApiCallTraceTest {
             assertEquals(ApiCallTrace.Source.SCHEDULER, ApiCallTrace.current().source());
             simulateTransportAttempt();
             assertEquals(1, ApiCallTrace.current().catalogAttempts());
-            return null;
+            return false;
         }).when(service).syncNextPage();
         try (var http = ApiCallTrace.open(ApiCallTrace.Source.HTTP)) {
-            new com.momo.backend.scheduler.MovieCatalogSyncScheduler(service).collectNextCatalogPage();
+            var policy = org.mockito.Mockito.mock(com.momo.backend.service.MovieMaintenance.class);
+            org.mockito.Mockito.when(policy.begin(com.momo.backend.service.MovieMaintenance.Job.CATALOG))
+                    .thenReturn(new com.momo.backend.service.MovieMaintenance.Run(1, java.time.Duration.ofSeconds(30), java.util.Map.of("KOBIS", 2L)));
+            new com.momo.backend.scheduler.MovieCatalogSyncScheduler(service, policy).collectNextCatalogPage();
             assertSame(http.context(), ApiCallTrace.current());
             assertEquals(0, http.context().catalogAttempts());
         }

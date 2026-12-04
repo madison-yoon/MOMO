@@ -115,5 +115,35 @@ class MoviePosterAsyncServiceTest {
         );
         verify(cacheService, never()).markAsFailed(anyString(), anyString());
     }
+    @Test void expiredQueuedWorkReleasesOnlyItsOwnClaimWithoutCallingTheProvider() {
+        var kmdb = mock(KmdbService.class);
+        var cache = mock(MoviePosterCacheService.class);
+        var persistence = mock(MoviePosterPersistenceService.class);
+        var service = new MoviePosterAsyncService(kmdb, cache, persistence, mock(MovieRepository.class));
+        var run = new MovieMaintenance.Run(1, java.time.Duration.ofSeconds(30), java.util.Map.of("KMDB", 1L));
+        run.taskSubmitted(); run.finishSubmission(); run.stop("test-stop");
+        service.searchPosterAsync("20260001", "movie", "20240101", "current-token", run);
+        verify(cache).releaseProcessingClaim("20260001", "current-token");
+        verifyNoMoreInteractions(cache);
+        verifyNoInteractions(kmdb, persistence);
+        org.junit.jupiter.api.Assertions.assertTrue(run.isFinished());
+        org.junit.jupiter.api.Assertions.assertNull(MovieMaintenance.current());
+    }
+
+    @Test void workerInheritsTheRunBudgetAndBudgetStopIsNotACollectionFailure() {
+        var kmdb = mock(KmdbService.class);
+        var cache = mock(MoviePosterCacheService.class);
+        var persistence = mock(MoviePosterPersistenceService.class);
+        var service = new MoviePosterAsyncService(kmdb, cache, persistence, mock(MovieRepository.class));
+        var run = new MovieMaintenance.Run(1, java.time.Duration.ofSeconds(30), java.util.Map.of("KMDB", 1L));
+        when(kmdb.findPosterUrl(anyString(), anyString(), anyString(), anyString(), anyString())).thenAnswer(call -> {
+            org.junit.jupiter.api.Assertions.assertSame(run, MovieMaintenance.current());
+            run.beforeCall("KMDB"); run.beforeCall("KMDB"); return null;
+        });
+        service.searchPosterAsync("20260001", "movie", "20240101", "current-token", run);
+        verify(cache).releaseProcessingClaim("20260001", "current-token");
+        verify(cache, never()).markAsFailed(anyString(), anyString());
+        verifyNoInteractions(persistence);
+    }
 
 }

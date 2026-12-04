@@ -7,6 +7,9 @@ import com.momo.backend.repository.MoviePosterCacheRepository;
 import com.momo.backend.repository.MovieRepository;
 import com.momo.backend.service.MoviePosterAsyncService;
 import com.momo.backend.service.MoviePosterCacheService;
+import com.momo.backend.service.MovieMaintenance;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -27,6 +30,8 @@ public class MoviePosterRetryScheduler {
     private final MoviePosterCacheService posterCacheService;
     private final MoviePosterAsyncService posterAsyncService;
     private final MovieRepository movieRepository;
+    private final MovieMaintenance maintenance;
+    @Value("${momo.maintenance.poster.max-failures:3}") private int maxFailures = 3;
 
     private boolean isRetryReady(MoviePosterCache cache) {
         if (cache.getUpdatedAt() == null) {
@@ -47,12 +52,17 @@ public class MoviePosterRetryScheduler {
     // 신규 수집으로 스레드 풀에 등록되지 못한 포스터 작업을 작은 배치로 다시 등록한다.
     @Scheduled(fixedDelayString = "${momo.poster.retry.delay-ms:15000}")
     public void retryPendingPosterDownloads() {
-        try (var trace = com.momo.backend.observability.ApiCallTrace.open(
+        var run = maintenance.begin(MovieMaintenance.Job.POSTER);
+        if (run == null) return;
+        try (var scope = run.attach(); var trace = com.momo.backend.observability.ApiCallTrace.open(
                 com.momo.backend.observability.ApiCallTrace.Source.SCHEDULER)) {
+            if (maxFailures < 0 || (run.requiresApproval() && maxFailures == 0)) return;
             List<MoviePosterCache> candidates = new ArrayList<>();
             candidates.addAll(posterCacheRepository.findTop50ByStatusOrderByPriorityAscUpdatedAtAsc(PosterStatus.PENDING));
             // 실패 횟수에 따라 1분 → 2분 → 5분 → 최대 10분 간격으로 재시도한다.
-            posterCacheRepository.findTop50ByStatusOrderByPriorityAscUpdatedAtAsc(PosterStatus.FAILED)
+            (maxFailures == 0
+                    ? posterCacheRepository.findTop50ByStatusOrderByPriorityAscUpdatedAtAsc(PosterStatus.FAILED)
+                    : posterCacheRepository.findRetryableFailures(maxFailures, PageRequest.of(0, 50)))
                     .stream()
                     .filter(this::isRetryReady)
                     .forEach(candidates::add);
@@ -64,7 +74,7 @@ public class MoviePosterRetryScheduler {
 
             int submitted = 0;
             for (MoviePosterCache candidate : candidates) {
-                if (submitted >= 5) {
+                if (submitted >= run.maxItems() || !run.isActive()) {
                     break;
                 }
 
@@ -81,21 +91,24 @@ public class MoviePosterRetryScheduler {
                     continue;
                 }
 
+                if (!run.tryStartItem()) break;
                 String claimToken = posterCacheService.tryMarkAsProcessing(candidate.getMovieCode());
                 if (claimToken == null) {
                     continue;
                 }
 
+                run.taskSubmitted();
                 try {
                     if (candidate.getPriority() == 0) {
                         posterAsyncService.searchBoxOfficePosterAsync(
-                                candidate.getMovieCode(), candidate.getTitle(), candidate.getReleaseDate(), claimToken);
+                                candidate.getMovieCode(), candidate.getTitle(), candidate.getReleaseDate(), claimToken, run);
                     } else {
                         posterAsyncService.searchPosterAsync(
-                                candidate.getMovieCode(), candidate.getTitle(), candidate.getReleaseDate(), claimToken);
+                                candidate.getMovieCode(), candidate.getTitle(), candidate.getReleaseDate(), claimToken, run);
                     }
                     submitted++;
                 } catch (RuntimeException exception) {
+                    run.taskCompleted();
                     posterCacheService.releaseProcessingClaim(candidate.getMovieCode(), claimToken);
                     log.warn("포스터 재시도 작업 등록 실패. movieCode={}", candidate.getMovieCode(), exception);
                 }
@@ -104,6 +117,8 @@ public class MoviePosterRetryScheduler {
             if (submitted > 0) {
                 log.info("포스터 재시도 작업 등록 완료: {}건", submitted);
             }
+        } finally {
+            run.finishSubmission();
         }
     }
 }
