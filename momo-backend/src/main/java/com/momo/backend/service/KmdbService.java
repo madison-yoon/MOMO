@@ -343,6 +343,8 @@ public class KmdbService {
                         }
                     }
                 }
+            } catch (ApiCallBudgetService.ApiBudgetExceededException exhausted) {
+                throw exhausted;
             } catch (Exception e) {
                 // KMDb 한글 제목 검색에 실패해도 영문 제목 검색은 계속한다.
                 log.warn("KMDb 포스터 검색 실패 - 검색어: {}", searchTitle, e);
