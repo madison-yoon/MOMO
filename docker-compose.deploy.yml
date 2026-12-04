@@ -124,6 +124,9 @@ services:
       # .env의 개발 설정으로 운영 승인 정책을 덮어쓰지 못하도록 고정한다.
       SPRING_PROFILES_ACTIVE: production
       MOMO_MAINTENANCE_POLICY: approved
+      # 상세/포스터 간격은 운영 .env에서 전달한다. 활성화는 Micro의 승인 플래그를 따른다.
+      MOMO_CATALOG_ENRICHMENT_DELAY_MS: ${MOMO_CATALOG_ENRICHMENT_DELAY_MS:-60000}
+      MOMO_POSTER_RETRY_DELAY_MS: ${MOMO_POSTER_RETRY_DELAY_MS:-30000}
       # 유지보수는 기존 .env에 값이 없어도 비활성/호출 금지로 기동한다.
       MOMO_MAINTENANCE_ENABLED: ${MOMO_MAINTENANCE_ENABLED:-false}
       MOMO_MAINTENANCE_MAX_DURATION_MS: ${MOMO_MAINTENANCE_MAX_DURATION_MS:-30000}

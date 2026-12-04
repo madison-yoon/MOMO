@@ -264,20 +264,40 @@ IDE의 기본 local 프로필은 application.properties의 spring.profiles.defau
 1. 코드 반영·배포를 별도 승인받는다. 로컬 호환성 보완 자체는 운영 실행 승인이 아니다.
 2. 공급자 quota·사용량·사용자 여유를 확인하여 필요한 일일/실행당 예산을 승인받는다.
 3. 로컬/운영 Compose는 각 환경의 설정을 Backend에 명시적으로 전달한다. 운영에는 DEV 변수를 주입하지 않는다.
-4. Micro의 기존 비활성 플래그를 바꿀 때는 deploy+micro+https 뒤의 승인된 마지막 환경 override에서 필요한 작업 하나만 선택한다. 모든 스케줄러를 함께 켜지 않는다.
+4. Micro의 상세 보완·포스터 재시도는 운영 `/opt/momo/.env`의 승인 플래그로 선택한다(기본 false). 카탈로그·포스터 마이그레이션·박스오피스 스케줄러는 Micro에서 계속 false로 고정한다. 임시 override만으로 설정하면 다음 표준 배포에 유지되지 않는다.
 5. 실제 예약 증가량·cursor·claim/실패·파일과 메모리·Swap·OOM·응답 지연을 확인한다.
 6. 설정은 실시간 재로딩되지 않는다. 중단은 승인된 설정 변경·Backend 재생성 절차를 따르며 DB/Volume 삭제 없이 cursor와 claim 회수로 복구한다.
 
-최소 운영 작업 플래그 override 예시는 다음과 같다. 운영 .env는 Git에 넣지 않는다. 승인 게이트와 예산·상한 변수는 기본 운영 Compose가 이미 전달한다.
+### 승인된 저빈도 지속 갱신을 다음 배포에도 유지하기
 
-```yaml
-services:
-  backend:
-    environment:
-      MOMO_CATALOG_SYNC_ENABLED: ${MOMO_CATALOG_SYNC_ENABLED:-false}
-      MOMO_CATALOG_ENRICHMENT_ENABLED: ${MOMO_CATALOG_ENRICHMENT_ENABLED:-false}
-      MOMO_POSTER_RETRY_ENABLED: ${MOMO_POSTER_RETRY_ENABLED:-false}
+표준 `deploy.sh`는 루트 `.env`를 deploy+micro(+https) Compose에 전달한다. 아래 **비밀정보가 아닌 운영 키만** `/opt/momo/.env`에 중복 없이 설정한다. 실제 `.env`는 Git에 등록하거나 출력하지 않는다. 별도 override 파일을 배포 목록에 추가하거나 deploy.sh/CI를 변경할 필요가 없다.
+
+```dotenv
+MOMO_MAINTENANCE_ENABLED=true
+MOMO_MAINTENANCE_MAX_DURATION_MS=30000
+MOMO_MAINTENANCE_METADATA_MAX_ITEMS=1
+MOMO_MAINTENANCE_POSTER_MAX_ITEMS=2
+MOMO_MAINTENANCE_POSTER_MAX_FAILURES=3
+MOMO_MAINTENANCE_MAX_KOBIS_CALLS=2
+MOMO_MAINTENANCE_MAX_KMDB_CALLS=5
+MOMO_MAINTENANCE_MAX_TMDB_CALLS=5
+MOMO_CATALOG_ENRICHMENT_ENABLED=true
+MOMO_CATALOG_ENRICHMENT_DELAY_MS=600000
+MOMO_POSTER_RETRY_ENABLED=true
+MOMO_POSTER_RETRY_DELAY_MS=900000
 ```
+
+이는 2026-12-04 승인한 상세 1편/10분·포스터 2편/15분을 영속화하는 값이다. 공급자별 일일 예산 1,000·90:10과 RAG=false는 기존 운영 설정을 보존한다. 간격은 기존 fixedDelay이며 매일 호출량/성공 건수를 보장하지 않는다. 초기 기동에서도 기존 스케줄러가 실행될 수 있다. 실패 상한·실행당 예산·일일 예산·30초 제한은 계속 적용되며 FAILED 초기화나 추가 카탈로그 수집은 하지 않는다.
+
+운영 적용 순서:
+
+1. Session Manager에서 `sudo -iu ubuntu`, `cd /opt/momo` 후 기존 비밀파일을 출력하지 않는 편집기로 위 키만 반영한다. 이 시점에는 컨테이너를 재생성하지 않는다. 기존 실행 override의 낮은 빈도 설정을 유지한다.
+2. PR 병합 후 기존 main CI/SSM 자동 배포를 사용한다. 별도 임시 override 없이 표준 Compose가 같은 값을 해석한다. 이 PR 자체는 배포를 실행하지 않는다.
+3. 배포 완료 후 커밋/이미지 일치, 세 컨테이너 healthy, Backend 환경의 위 비밀정보 아닌 키와 RAG=false·카탈로그=false, CPU/RAM 제한, OOM/비정상 재시작을 확인한다. `docker inspect` 전체나 `docker compose config` 전체를 출력하지 않는다.
+4. 기존 스케줄러 로그와 실제 예약 카운터 증가를 제한 관측한다. 공급자 오류·일일 예산 소진·남은 데이터 미매칭을 구분한다. 화면 전수 방문/영화별 수동 ensure 반복은 하지 않는다.
+5. 중단은 같은 `.env`에서 `MOMO_CATALOG_ENRICHMENT_ENABLED=false`, `MOMO_POSTER_RETRY_ENABLED=false`, `MOMO_MAINTENANCE_ENABLED=false`로 바꾸고 기존 표준 Compose의 Backend만 재생성한다. DB/Volume·cursor·실패 횟수는 보존한다. 과거 override 파일을 다시 사용하면 설정을 덮어쓸 수 있으므로 표준 Compose만 사용한다.
+
+기본값이 없는 기존 `.env`는 두 작업이 비활성인 기존 동작을 유지한다. 로컬 IDE/일반 Docker 설정과 Micro의 CPU/RAM/JVM/MySQL 제한은 변경하지 않는다. 실제 운영 적용/다음 자동 배포 후 지속 여부는 Session Manager 관측 결과로 최종 판정한다.
 
 Micro와 향후 Small은 동일 approved 정책을 재사용하며 처리량만 승인된 설정으로 조정한다. 실제 데이터 확보·복구 완료 및 운영 MySQL 실연동은 별도 검증 대상이다.
 
