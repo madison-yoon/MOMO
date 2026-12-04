@@ -92,7 +92,7 @@ public class MoviePosterAsyncService {
                 log.info("이전 포스터 작업 결과 무시: {}", movieCode);
             }
 
-        } catch (MovieMaintenance.Stopped stopped) {
+        } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException stopped) {
             posterCacheService.releaseProcessingClaim(movieCode, claimToken);
         } catch (Exception e) {
 
