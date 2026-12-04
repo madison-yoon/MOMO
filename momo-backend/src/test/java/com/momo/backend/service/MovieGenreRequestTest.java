@@ -189,10 +189,18 @@ class MovieGenreRequestTest {
                 "{\"movieListResult\":{\"totCnt\":101,\"movieList\":[{\"movieCd\":\"20260002\",\"movieNm\":\"second\",\"genreAlt\":\"SF\"}]}}");
         var batch = new MovieCatalogSyncService(kobis, new ObjectMapper(), persistence, batchMovies, stateRepo);
         org.springframework.test.util.ReflectionTestUtils.setField(batch, "enabled", true);
-        batch.syncNextPage();
+        // 운영 승인 범위가 없으면 DB/외부 API 접근 없이 중단한다.
+        assertFalse(batch.syncNextPage());
+        verifyNoInteractions(stateRepo, persistence, batchMovies);
+        try (var scope = new MovieMaintenance.Run(1, java.time.Duration.ofSeconds(30), Map.of("KOBIS", 1L)).attach()) {
+            assertTrue(batch.syncNextPage());
+            assertFalse(batch.syncNextPage()); // 한 tick에 한 페이지만 허용한다.
+        }
         assertEquals(2, state.getNextPage());
         verify(kobis, times(1)).searchCatalogMovies(anyInt(), eq(100), isNull(), isNull());
-        batch.syncNextPage();
+        try (var scope = new MovieMaintenance.Run(1, java.time.Duration.ofSeconds(30), Map.of("KOBIS", 1L)).attach()) {
+            assertTrue(batch.syncNextPage());
+        }
         assertEquals("IDLE", state.getPhase());
         verify(kobis, times(2)).searchCatalogMovies(anyInt(), eq(100), isNull(), isNull());
         verify(persistence).saveSearchMovies(argThat(rows -> rows.size() == 1 && rows.getFirst().genre().equals("드라마,새장르")));
