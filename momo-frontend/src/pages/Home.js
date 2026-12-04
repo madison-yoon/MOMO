@@ -1,3 +1,4 @@
+import { formatReleaseDate } from "../utils/releaseDate";
 import { safeRequestFailure } from "../utils/safeRequestFailure";
 import React, { useEffect, useState } from "react";
 import SafeImage from "../components/common/SafeImage";
@@ -235,7 +236,7 @@ function Home() {
               <SafeImage src={resolvePosterUrl(movie.posterUrl)} alt={movie.title} fallback={<EmptyPoster>포스터 준비 중</EmptyPoster>} />
               <FavoriteStar movie={movie} active={true} />
             </PosterWrap>
-            <MovieInfo><h3>{movie.title}</h3><p>{movie.releaseDate || "개봉일 정보 없음"}</p></MovieInfo>
+            <MovieInfo><h3>{movie.title}</h3><p>{formatReleaseDate(movie.releaseDate)}</p></MovieInfo>
           </MovieCard>
         ))}</MovieGrid>}
       </Section>

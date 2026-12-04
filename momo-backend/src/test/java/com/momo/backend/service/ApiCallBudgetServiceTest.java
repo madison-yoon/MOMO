@@ -162,5 +162,55 @@ class ApiCallBudgetServiceTest {
 
     private CannotAcquireLockException lockFailure(int code, String state) {
         return new CannotAcquireLockException("test lock conflict", new SQLException("test", state, code));
+    }    @Test void maintenanceUsesOnlyPrefetchAndStopsBeforeAnAdditionalHttpAttempt() {
+        var run = new MovieMaintenance.Run(1, java.time.Duration.ofSeconds(30), java.util.Map.of("KOBIS", 1L));
+        var httpAttempts = new java.util.concurrent.atomic.AtomicInteger();
+        try (var scope = run.attach()) {
+            service.acquire("KOBIS", ApiCallBudgetService.TrafficType.USER_SEARCH);
+            httpAttempts.incrementAndGet();
+            assertThrows(MovieMaintenance.Stopped.class, () -> {
+                service.acquire("KOBIS", ApiCallBudgetService.TrafficType.USER_SEARCH);
+                httpAttempts.incrementAndGet();
+            });
+        }
+        assertEquals(1, httpAttempts.get());
+        verify(repository).incrementPrefetchIfAvailable(anyString(), eq(900L));
+        verify(repository, never()).incrementDemandIfAvailable(anyString(), anyLong());
+        verify(transactions, times(1)).getTransaction(any());
     }
+
+    @Test void exhaustedDailyPrefetchBudgetStopsTheMaintenanceRunWithoutUsingDemand() {
+        prefetchUsed = 900;
+        var run = new MovieMaintenance.Run(1, java.time.Duration.ofSeconds(30), java.util.Map.of("KOBIS", 5L));
+        try (var scope = run.attach()) {
+            assertThrows(MovieMaintenance.Stopped.class, () -> service.acquire("KOBIS", ApiCallBudgetService.TrafficType.USER_SEARCH));
+        }
+        assertFalse(run.isActive());
+        verify(repository, never()).incrementDemandIfAvailable(anyString(), anyLong());
+    }
+    @Test void deadlineReachedDuringReservationPreventsHttpButKeepsTheCommittedBudget() {
+        var clock = new java.util.concurrent.atomic.AtomicLong();
+        var run = new MovieMaintenance.Run(1, java.time.Duration.ofMillis(1), java.util.Map.of("KOBIS", 2L), clock::get);
+        doAnswer(call -> { clock.set(1_000_000); return null; }).when(transactions).commit(any());
+        var httpAttempts = new java.util.concurrent.atomic.AtomicInteger();
+        try (var scope = run.attach()) {
+            assertThrows(MovieMaintenance.Stopped.class, () -> {
+                service.acquire("KOBIS", ApiCallBudgetService.TrafficType.USER_SEARCH);
+                httpAttempts.incrementAndGet();
+            });
+        }
+        assertEquals(0, httpAttempts.get());
+        assertEquals(1, prefetchUsed);
+        verify(transactions).commit(any());
+        verify(transactions, never()).rollback(any());
+    }
+    @Test void disabledMaintenanceAndZeroRunCapsDoNotBlockNormalUserRequests() {
+        var policy = new MovieMaintenance(service);
+        assertNull(policy.begin(MovieMaintenance.Job.CATALOG));
+        assertNull(MovieMaintenance.current());
+        service.acquire("KOBIS", ApiCallBudgetService.TrafficType.USER_SEARCH);
+        verify(repository).incrementDemandIfAvailable(anyString(), eq(100L));
+        verify(repository, never()).incrementPrefetchIfAvailable(anyString(), anyLong());
+    }
+
 }

@@ -30,6 +30,26 @@ public class MoviePosterAsyncService {
         searchPoster(movieCode, title, releaseDate, claimToken);
     }
 
+    @Async("posterTaskExecutor")
+    public void searchPosterAsync(String code, String title, String date, String token, MovieMaintenance.Run run) {
+        searchMaintenancePoster(code, title, date, token, run);
+    }
+
+    @Async("boxOfficePosterTaskExecutor")
+    public void searchBoxOfficePosterAsync(String code, String title, String date, String token, MovieMaintenance.Run run) {
+        searchMaintenancePoster(code, title, date, token, run);
+    }
+
+    private void searchMaintenancePoster(String code, String title, String date, String token, MovieMaintenance.Run run) {
+        // 실행기 스레드에도 같은 호출 한도·deadline을 전달한다. 사용자 요청에는 적용하지 않는다.
+        try (var scope = run.attach()) {
+            if (!run.isActive()) { posterCacheService.releaseProcessingClaim(code, token); return; }
+            searchPoster(code, title, date, token);
+        } finally {
+            run.taskCompleted();
+        }
+    }
+
     private void searchPoster(
             String movieCode,
             String title,
@@ -52,6 +72,11 @@ public class MoviePosterAsyncService {
                     director
             );
 
+            var run = MovieMaintenance.current();
+            if (run != null && !run.isActive()) {
+                posterCacheService.releaseProcessingClaim(movieCode, claimToken);
+                return;
+            }
             if (posterUrl == null || posterUrl.isBlank()) {
 
                 posterCacheService.markAsFailed(movieCode, claimToken);
@@ -67,6 +92,8 @@ public class MoviePosterAsyncService {
                 log.info("이전 포스터 작업 결과 무시: {}", movieCode);
             }
 
+        } catch (MovieMaintenance.Stopped stopped) {
+            posterCacheService.releaseProcessingClaim(movieCode, claimToken);
         } catch (Exception e) {
 
             posterCacheService.markAsFailed(movieCode, claimToken);

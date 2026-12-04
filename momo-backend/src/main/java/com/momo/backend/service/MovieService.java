@@ -664,6 +664,7 @@ public class MovieService {
             // 상세정보가 이미 충분하면 외부 API 호출 없음
             if (!hasMissingDetails(savedMovie)) {
                 supplementOverview(savedMovie);
+                checkMaintenanceActive();
                 return toDetailResponse(moviePersistenceService.saveDetail(MovieDetailUpdate.from(savedMovie), true));
             }
 
@@ -684,6 +685,7 @@ public class MovieService {
             supplementMissingDetails(savedMovie);
             supplementOverview(savedMovie);
 
+            checkMaintenanceActive();
             return toDetailResponse(moviePersistenceService.saveDetail(MovieDetailUpdate.from(savedMovie), true));
         }
 
@@ -695,7 +697,13 @@ public class MovieService {
         supplementMissingDetails(newMovie);
         supplementOverview(newMovie);
 
+        checkMaintenanceActive();
         return toDetailResponse(moviePersistenceService.saveDetail(MovieDetailUpdate.from(newMovie), false));
+    }
+
+    private void checkMaintenanceActive() {
+        var run = MovieMaintenance.current();
+        if (run != null && !run.isActive()) throw run.stop("detail-interrupted");
     }
 
     // KOBIS 상세 API에 일부 항목이 없으면 영화 목록 API에서 같은 영화 코드를 다시 확인한다.

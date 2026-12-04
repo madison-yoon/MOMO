@@ -1,3 +1,4 @@
+import { formatReleaseDate } from "../../utils/releaseDate";
 import React, { useEffect, useRef, useState } from "react";
 import SafeImage from "../common/SafeImage";
 import FavoriteStar from "../common/FavoriteStar";
@@ -63,7 +64,7 @@ export default function BoxOfficeCarousel({ movies, onMovieSelect }) {
         onFocus={(event) => { if (event.target === event.currentTarget) event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
         onKeyDown={(event) => { if (event.target === event.currentTarget && ["Enter", " "].includes(event.key)) { event.preventDefault(); onMovieSelect(movie.movieCode); } }}>
         <PosterWrap><SafeImage src={resolvePosterUrl(movie.posterUrl)} alt={movie.title} fallback={<EmptyPoster>포스터 준비 중</EmptyPoster>} /><Rank>{movie.rank}</Rank><FavoriteStar movie={movie} /></PosterWrap>
-        <MovieInfo><h3>{movie.title}</h3><p>{movie.releaseDate || "개봉일 정보 없음"}</p></MovieInfo>
+        <MovieInfo><h3>{movie.title}</h3><p>{formatReleaseDate(movie.releaseDate)}</p></MovieInfo>
       </MovieCard>)}
     </CarouselViewport>
     <CarouselArrow type="button" $side="right" aria-label="다음 박스오피스 영화" disabled={edges.end} onClick={() => move(1)}>›</CarouselArrow>

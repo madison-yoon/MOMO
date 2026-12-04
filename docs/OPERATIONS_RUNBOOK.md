@@ -201,3 +201,60 @@ Windows 마운트 권한 문제를 RAM/CPU 제한 완화로 우회하지 않는�
 - 최신 AWS Deploy run `46844449871`는 `EC2_INSTANCE_ID`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`가 GitHub Actions에 모두 빈 값으로 들어와 validation 단계에서 실패했다. AWS 인증 및 SSM 명령은 실행되지 않았고 EC2는 변경되지 않았다.
 - `.env`가 로컬 PC나 EC2에 존재해도 GitHub Actions runner는 해당 파일을 읽지 않는다. GitHub Repository variable `AWS_EC2_INSTANCE_ID`와 Repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`를 별도 등록한다.
 - 등록 후 Deploy workflow에서 SSM final status `Success` 및 HTTPS/API/OAuth/Firebase/WebSocket/RAG smoke checks가 성공해야 운영 배포 완료로 처리한다.
+
+
+## 12. 영화 수집·상세 보완·포스터 복구의 제한 실행 (3-A·3-B)
+
+이 절은 구현된 안전장치의 사용 방법이다. 실제 운영 수집, 예산 확정, 스케줄러 활성화 및 배포는 별도 승인이 필요하다. 현재 Micro Compose의 기존 비활성 플래그와 리소스 제한은 변경하지 않는다.
+
+### 실행 승인 및 상한
+
+`momo.maintenance.enabled` 기본값은 false다. 활성화하더라도 해당 작업이 사용하는 공급자의 기존 일일 예산과 실행당 호출 상한이 모두 양수여야 시작한다. 카탈로그는 KOBIS, 상세 보완은 KOBIS/KMDb/TMDb, 포스터는 KMDb/TMDb가 필요하다. 공급자 quota와 오늘의 사용량을 확인한 뒤 기존 90:10 정책에서 사용자 몫이 소진되지 않도록 승인값을 정한다. 예제의 0은 실제 예산 결정값이 아니다.
+
+| 환경변수 | 기본값 | 의미 |
+|---|---:|---|
+| MOMO_MAINTENANCE_ENABLED | false | 자동 보완 승인 게이트 |
+| MOMO_MAINTENANCE_MAX_DURATION_MS | 30000 | 배치 시작부터 새 작업·새 API 요청을 시작할 수 있는 시간 |
+| MOMO_MAINTENANCE_CATALOG_MAX_PAGES | 1 | 카탈로그 1회 실행당 최대 페이지 시도 수; 기존 페이지 크기는 100 유지 |
+| MOMO_MAINTENANCE_METADATA_MAX_ITEMS | 1 | 상세 보완 1회 실행당 최대 영화 수 |
+| MOMO_MAINTENANCE_POSTER_MAX_ITEMS | 5 | 포스터 복구 1회 실행당 최대 claim 시도 수 |
+| MOMO_MAINTENANCE_POSTER_MAX_FAILURES | 3 | FAILED 누적 실패 횟수가 이 값 이상이면 자동 재시도 제외 |
+| MOMO_MAINTENANCE_MAX_KOBIS_CALLS / MAX_KMDB_CALLS / MAX_TMDB_CALLS | 각각 0 | 공급자별 실행당 요청 시도 상한. 0이면 필요한 작업은 시작하지 않음 |
+
+기존 `MOMO_KOBIS_DAILY_BUDGET`, `MOMO_KMDB_DAILY_BUDGET`, `MOMO_TMDB_DAILY_BUDGET`도 승인된 양수 값이 필요하다. 이 세 일일 예산은 기존 한국 날짜·DB 원자적 예약·90:10 구분을 유지한다. 보완 실행 안의 호출은 호출자가 USER_SEARCH를 지정해도 PREFETCH로 예약하여 사용자 10% 몫을 사용하지 않는다. 일반 사용자 요청의 기존 예약 방식과 일일 예산 0의 기록 정책은 변경하지 않는다.
+
+HTTP 재시도마다 실행당 상한과 일일 예약을 다시 확인한다. DB 잠금 재시도는 같은 HTTP 시도의 예약 과정이므로 실행당 HTTP 수를 추가로 세지 않는다. 예약/시도 기준의 보수적인 상한이며 성공 HTTP 횟수와 같다고 보장하지 않는다. 공급자 공식 quota나 금액의 절대 상한을 대신하지 않으며 이미지 다운로드 HTTP는 별도다.
+
+### 중단·재개 및 비동기 작업
+
+시간 상한은 협력적 중단이다. 새 페이지/영화/외부 API를 시작하기 전에 검사하며 이미 진행 중인 HTTP를 강제로 취소하거나 트랜잭션 중간을 끊지 않는다. 따라서 실제 종료는 기존 HTTP timeout 및 현재 저장 단위 완료만큼 늦을 수 있다. 예산 중단 후 상세 보완의 미완료 시도 상태가 저장되지 않도록 상세 저장 직전에도 확인한다.
+
+카탈로그는 기존 페이지 커서·잠금·영화 코드별 보완 저장을 재사용한다. 성공 페이지에서만 커서가 전진하고, 실패/중단 시 같은 페이지를 재개한다. 일부 영화가 독립 트랜잭션으로 저장된 뒤 중단되어도 재처리는 기존 중복 방지 저장 로직을 이용한다. 한 실행의 상한이 끝난 뒤 다음 스케줄 실행은 새 상한을 사용하며, 누적 호출은 DB 일일 예산이 제한한다. 초기 1회 수집을 원하면 완료 후 다시 비활성화해야 하며, 상한을 전체 수집 완료로 표시하지 않는다.
+
+포스터 비동기 작업에는 같은 실행 객체를 전달하여 호출 상한과 deadline을 공유한다. 해당 작업의 이전 배치가 아직 제출 중이거나 대기/실행 중이면 새 배치를 중복 생성하지 않는다. 예산/시간 중단과 큐 등록 실패는 자신의 claim token만 반환하고 수집 FAILED 횟수로 누적하지 않는다. 실제 수집 실패는 기존 실패 카운터를 증가시킨다.
+
+실패 상한은 누적 FAILED 자동 재시도 제한이며 매 실행이나 서버 재시작으로 초기화하지 않는다. 실패 한도 도달 행은 조회 단계에서 제외하여 다른 복구 대상을 가리지 않는다. 오래된 PROCESSING은 기존 10분 기준과 조건부 claim으로 회수하며 이전 token의 늦은 결과는 거부한다. 성공 시 기존 로직대로 실패 카운터가 초기화된다. 한도에 도달한 영화를 무조건 재시도하거나 카운터를 SQL로 지우지 말고 원인·원본 정보 변경을 검토해 별도 승인한다.
+
+프로세스 재시작 시 메모리의 실행 카운터는 사라지지만 DB의 페이지 커서·포스터 상태/토큰·누적 실패·일일 예산은 유지된다. 중단 당시 PROCESSING은 기존 회수 유예 후 재개한다. 실행 상태용 새 테이블이나 Flyway 변경은 없다.
+
+### 승인 후 운영 적용 순서
+
+1. 운영 코드 반영과 이미지 배포를 별도로 승인받는다. 이 구현 작업에서는 실행하지 않는다.
+2. 공급자 quota, 오늘 누적 예약량 및 사용자 요청 여유를 확인해 필요한 일일/실행당 예산을 승인받는다. 부족하거나 0인 상태에서는 시작하지 않는다.
+3. 로컬/운영 Compose가 유지보수 변수 9개를 Backend에 명시적으로 전달한다. 기존 `.env`에 변수가 없어도 enabled=false, 공급자별 실행 상한=0으로 기동한다. 설정은 Spring의 `momo.maintenance.*`로 매핑된다. Micro/HTTPS의 기존 리소스·마운트·비활성 작업 플래그는 유지한다. 작업 활성화가 승인되면 기존 플래그만 별도 마지막 override로 선택적으로 변경한다.
+4. 카탈로그/상세 보완/포스터 복구 중 필요한 기존 플래그 하나만 활성화하고 소량 실행한다. 여러 스케줄러를 일괄 활성화하지 않는다. Micro와 Small은 같은 코드를 사용하되 실행량 설정은 각각 검증 후 정한다.
+5. 실제 호출 예약 증가량, 커서·claim·실패 상태, 정상 파일, Backend 메모리·Swap·OOM·응답 지연을 확인한 뒤 다음 실행 여부를 판단한다.
+6. 중단은 승인된 설정 변경·Backend 재생성 절차를 따른다. 설정은 실시간 재로딩되지 않으며 새 정지 HTTP API는 추가하지 않았다. 긴급 재시작 시에도 DB/Volume 삭제 없이 기존 커서와 claim 회수로 복구한다.
+
+기존 Micro 작업 플래그를 위한 최소 override 예시는 아래와 같다. 유지보수 승인/상한 변수는 기본 Compose가 이미 전달하므로 여기서 중복하지 않는다. 필요한 실제 예산은 비밀정보 없이 별도 승인 기록으로 관리하며 운영 .env는 Git에 넣지 않는다. 기존 deploy+micro+https Compose 뒤에 마지막으로 병합해야 작업 플래그를 바꿀 수 있다. 기본값은 모두 작업 비활성이다.
+
+```yaml
+services:
+  backend:
+    environment:
+      MOMO_CATALOG_SYNC_ENABLED: ${MOMO_CATALOG_SYNC_ENABLED:-false}
+      MOMO_CATALOG_ENRICHMENT_ENABLED: ${MOMO_CATALOG_ENRICHMENT_ENABLED:-false}
+      MOMO_POSTER_RETRY_ENABLED: ${MOMO_POSTER_RETRY_ENABLED:-false}
+```
+
+상태 조회는 기존 catalog status/budget 및 보호된 운영 로그를 사용한다. 이번 변경은 운영 데이터 확보·복구 완료를 의미하지 않는다.
