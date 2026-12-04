@@ -31,6 +31,7 @@ function AllReviews() {
   // 전체 리뷰 조회
   useEffect(() => {
     const controller = new AbortController();
+    let posterTimer;
 
     const fetchReviews = async () => {
       try {
@@ -69,58 +70,59 @@ function AllReviews() {
           ),
         ];
 
-        const [summaryResult, posterResult] = await Promise.all([
-          reviewIds.length
-            ? AxiosApi.reviewSummaries(reviewIds, controller.signal)
-                .then((result) => ({ status: "fulfilled", data: result.data }))
-                .catch((reason) => ({ status: "rejected", reason }))
-            : Promise.resolve({ status: "fulfilled", data: [] }),
-          movieCodes.length
-            ? AxiosApi.moviePostersEnsure(movieCodes, controller.signal)
-                .then((result) => ({ status: "fulfilled", data: result.data }))
-                .catch((reason) => ({ status: "rejected", reason }))
-            : Promise.resolve({ status: "fulfilled", data: [] }),
-        ]);
-
-        if (controller.signal.aborted) return;
-
-        if (summaryResult.status === "rejected") {
-          console.error(
-            "리뷰 요약 조회 실패:",
-            safeRequestFailure(summaryResult.reason),
-          );
-        }
-        if (posterResult.status === "rejected") {
-          console.error(
-            "일괄 포스터 조회 실패:",
-            safeRequestFailure(posterResult.reason),
-          );
+        // 본문은 즉시 표시하고 통계/포스터는 서로를 기다리지 않고 갱신한다.
+        setLoading(false);
+        const reportFailure = (label, reason) => {
+          if (!controller.signal.aborted) console.error(label, safeRequestFailure(reason));
+        };
+        if (reviewIds.length) {
+          AxiosApi.reviewSummaries(reviewIds, controller.signal).then(({ data: summaries }) => {
+            if (controller.signal.aborted) return;
+            setReviewInfo((previous) => {
+              const next = { ...previous };
+              (summaries || []).forEach((summary) => {
+                next[summary.reviewId] = {
+                  ...next[summary.reviewId],
+                  commentCount: summary.commentCount ?? 0,
+                  likeCount: summary.likeCount ?? 0,
+                  dislikeCount: summary.dislikeCount ?? 0,
+                };
+              });
+              return next;
+            });
+          }).catch((reason) => reportFailure("리뷰 요약 조회 실패:", reason));
         }
 
-        const summaryByReviewId = new Map(
-          (summaryResult.data || []).map((summary) => [
-            summary.reviewId,
-            summary,
-          ]),
-        );
-        const posterByMovieCode = new Map(
-          (posterResult.data || []).map((poster) => [poster.movieCode, poster]),
-        );
-        const infoMap = {};
-
-        reviewList.forEach((review) => {
-          const summary = summaryByReviewId.get(review.reviewId);
-          const poster = posterByMovieCode.get(review.movieCode);
-          infoMap[review.reviewId] = {
-            reviewId: review.reviewId,
-            posterUrl: poster?.posterUrl || "",
-            commentCount: summary?.commentCount ?? 0,
-            likeCount: summary?.likeCount ?? 0,
-            dislikeCount: summary?.dislikeCount ?? 0,
-          };
-        });
-
-        setReviewInfo(infoMap);
+        const updatePosters = (posters, attempt = 0) => {
+          if (controller.signal.aborted) return;
+          const byCode = new Map((posters || []).map((poster) => [poster.movieCode, poster]));
+          setReviewInfo((previous) => {
+            const next = { ...previous };
+            reviewList.forEach((review) => {
+              const poster = byCode.get(review.movieCode);
+              if (poster) next[review.reviewId] = {
+                ...next[review.reviewId], posterUrl: poster.posterUrl || "",
+              };
+            });
+            return next;
+          });
+          const pending = [...byCode.values()]
+            .filter((poster) => poster.status === "PENDING" || poster.status === "PROCESSING")
+            .map((poster) => poster.movieCode);
+          // 상태 조회만 최대 4회 수행한다. 수집 요청은 재전송하지 않는다.
+          if (pending.length && attempt < 4) {
+            posterTimer = setTimeout(() => {
+              AxiosApi.moviePosterStatuses(pending, controller.signal)
+                .then(({ data: statuses }) => updatePosters(statuses, attempt + 1))
+                .catch((reason) => reportFailure("포스터 상태 조회 실패:", reason));
+            }, Math.min(2500 * (2 ** attempt), 10000));
+          }
+        };
+        if (movieCodes.length) {
+          AxiosApi.moviePostersEnsure(movieCodes, controller.signal)
+            .then(({ data: posters }) => updatePosters(posters))
+            .catch((reason) => reportFailure("일괄 포스터 조회 실패:", reason));
+        }
       } catch (err) {
         if (err.name === "CanceledError" || err.code === "ERR_CANCELED") {
           return;
@@ -137,7 +139,7 @@ function AllReviews() {
 
     fetchReviews();
 
-    return () => controller.abort();
+    return () => { controller.abort(); clearTimeout(posterTimer); };
   }, [page, activeSearch, movieCode]);
 
   // 날짜 형식 변환

@@ -213,3 +213,84 @@ test.each(["abcd", "a".repeat(20)])("서버 허용 길이의 아이디는 중복
   expect(AxiosApi.memberIdExist).toHaveBeenCalledWith(value, expect.any(AbortSignal));
   expect(AxiosApi.memberSignup).not.toHaveBeenCalled();
 });
+
+
+// 리뷰 본문은 부가 정보의 네트워크 지연과 관계없이 먼저 표시한다.
+test("전체 리뷰는 통계와 포스터 요청이 대기 중이어도 본문을 표시한다", async () => {
+  AxiosApi.allReviews.mockResolvedValue({ data: { content: [{ reviewId: 1, movieCode: "20260001", title: "지연 없는 리뷰" }], totalPages: 1 } });
+  AxiosApi.reviewSummaries.mockReturnValue(new Promise(() => {}));
+  AxiosApi.moviePostersEnsure.mockReturnValue(new Promise(() => {}));
+  render(<AllReviews />);
+  expect(await screen.findByText("지연 없는 리뷰")).toBeInTheDocument();
+  expect(screen.queryByText("리뷰를 불러오는 중입니다.")).not.toBeInTheDocument();
+});
+
+test("포스터가 대기 중이어도 리뷰 통계는 독립적으로 표시한다", async () => {
+  AxiosApi.allReviews.mockResolvedValue({ data: { content: [{ reviewId: 1, movieCode: "20260001", title: "통계 우선 리뷰" }], totalPages: 1 } });
+  AxiosApi.reviewSummaries.mockResolvedValue({ data: [{ reviewId: 1, likeCount: 7, commentCount: 3 }] });
+  AxiosApi.moviePostersEnsure.mockReturnValue(new Promise(() => {}));
+  render(<AllReviews />);
+  expect(await screen.findByText("좋아요 7")).toBeInTheDocument();
+  expect(screen.getByText("댓글 3")).toBeInTheDocument();
+});
+
+test("리뷰 포스터는 진행 중인 항목만 상태 재조회하고 성공 후 중단한다", async () => {
+  jest.useFakeTimers();
+  AxiosApi.allReviews.mockResolvedValue({ data: { content: [{ reviewId: 1, movieCode: "20260001", title: "포스터 완료 리뷰" }], totalPages: 1 } });
+  AxiosApi.moviePostersEnsure.mockResolvedValue({ data: [{ movieCode: "20260001", status: "PROCESSING" }] });
+  AxiosApi.moviePosterStatuses.mockResolvedValue({ data: [{ movieCode: "20260001", status: "SUCCESS", posterUrl: "/posters/ready.jpg" }] });
+  try {
+    render(<AllReviews />);
+    await screen.findByText("포스터 완료 리뷰");
+    expect(screen.getByText("포스터 완료 리뷰")).toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(2500); });
+    expect(AxiosApi.moviePosterStatuses).toHaveBeenCalledTimes(1);
+    expect(AxiosApi.moviePosterStatuses).toHaveBeenCalledWith(["20260001"], expect.any(AbortSignal));
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(AxiosApi.moviePosterStatuses).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
+});
+
+
+test("리뷰 포스터 대기는 상태 조회 4회로 끝내고 페이지 이탈 시 예약을 취소한다", async () => {
+  jest.useFakeTimers();
+  AxiosApi.allReviews.mockResolvedValue({ data: { content: [{ reviewId: 1, movieCode: "20260001", title: "대기 리뷰" }], totalPages: 1 } });
+  const pending = { data: [{ movieCode: "20260001", status: "PENDING" }] };
+  AxiosApi.moviePostersEnsure.mockResolvedValue(pending);
+  AxiosApi.moviePosterStatuses.mockResolvedValue(pending);
+  try {
+    const view = render(<AllReviews />);
+    await screen.findByText("대기 리뷰");
+    for (const delay of [2500, 5000, 10000, 10000, 30000]) {
+      await act(async () => { jest.advanceTimersByTime(delay); });
+    }
+    expect(AxiosApi.moviePosterStatuses).toHaveBeenCalledTimes(4);
+    expect(AxiosApi.moviePostersEnsure).toHaveBeenCalledTimes(1);
+    view.unmount();
+    AxiosApi.moviePosterStatuses.mockClear();
+    const { unmount } = render(<AllReviews />);
+    await screen.findByText("대기 리뷰");
+    unmount();
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(AxiosApi.moviePosterStatuses).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); }
+});
+
+test("이전 페이지의 늦은 통계 응답은 현재 리뷰를 덮어쓰지 않는다", async () => {
+  let resolveOld;
+  AxiosApi.allReviews.mockImplementation((page) => Promise.resolve({ data: {
+    content: [{ reviewId: page + 1, title: page === 0 ? "이전 리뷰" : "현재 리뷰" }], totalPages: 2,
+  } }));
+  AxiosApi.reviewSummaries.mockImplementation((ids) => ids[0] === 1
+    ? new Promise((resolve) => { resolveOld = resolve; })
+    : Promise.resolve({ data: [{ reviewId: 2, likeCount: 5 }] }));
+  render(<AllReviews />);
+  await screen.findByText("이전 리뷰");
+  fireEvent.click(screen.getByRole("button", { name: "다음" }));
+  await screen.findByText("현재 리뷰");
+  await screen.findByText("좋아요 5");
+  await act(async () => resolveOld({ data: [{ reviewId: 1, likeCount: 99 }] }));
+  expect(screen.getByText("좋아요 5")).toBeInTheDocument();
+  expect(screen.queryByText("좋아요 99")).not.toBeInTheDocument();
+  expect(AxiosApi.reviewSummaries.mock.calls[0][1].aborted).toBe(true);
+});

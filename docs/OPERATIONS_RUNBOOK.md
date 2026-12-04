@@ -280,3 +280,73 @@ services:
 ```
 
 Micro와 향후 Small은 동일 approved 정책을 재사용하며 처리량만 승인된 설정으로 조정한다. 실제 데이터 확보·복구 완료 및 운영 MySQL 실연동은 별도 검증 대상이다.
+
+## 배포환경 통합 정상화 확인 및 초기 실행 제안 (2026-12-04)
+
+### 해결한 코드·테스트 문제
+
+- 기준 main: `977b21fa`(PR #141 병합). `MovieGenreRequestTest.catalogBatchStillCollectsOnePagePerTickAndPersistsGenreMetadata`의 expected 2 / actual 1을 단독 재현했다. 테스트가 필수 MovieMaintenance 실행 범위 없이 서비스를 직접 호출하여 cursor가 전진하지 않은 것이 원인이다. 운영 코드를 우회하지 않고 테스트에 tick별 1페이지 범위를 제공했다. 범위 없음/페이지 상한 도달 시 미실행, 2회 실행의 cursor·장르 저장·포스터 작업 등록 검증은 유지·보강했다.
+- 전체 리뷰 화면은 본문 조회 후 통계·포스터 Promise.all을 기다려 loading을 해제했다. 본문을 먼저 표시하고 통계와 포스터를 독립 갱신한다. PENDING/PROCESSING만 기존 상태 API로 최대 4회(2.5/5/10/10초) 재조회하며 성공·실패 상태에서는 멈춘다. 대기 종료를 수집 실패로 변경하지 않고 수집 요청도 반복하지 않는다. 페이지 이탈 시 요청·타이머를 취소하고 늦은 응답을 무시한다.
+- 검증: Backend 관련 4개 클래스 45 PASS / 0 FAIL, Frontend ReviewPagination 22 PASS / 0 FAIL. 기존 실패 및 신규 지연 재현 후 수정했다. 운영 Java 코드·API 계약·로컬/운영 정책·90:10 예산·Micro 설정은 수정하지 않았다. 전체 회귀는 PR GitHub CI에서 수행한다.
+
+### 실제 운영 읽기 전용 확인
+
+현재 `/opt/momo` HEAD 및 실행 Backend 이미지 태그는 `b028f7d`이다. 최신 main/PR #141이 운영에 반영되었다고 간주하지 않는다. 이번 작업은 운영 설정 변경·배포·수집을 하지 않았다.
+
+| 항목 | 확인 결과 |
+|---|---|
+| Frontend / Backend / MySQL | 모두 healthy |
+| Backend OOMKilled / RestartCount | false / 0 |
+| 컨테이너 사용 메모리 | Frontend 약 7.6MiB / 48MiB, Backend 약 279MiB / 416MiB, MySQL 약 33MiB / 224MiB |
+| 호스트 | 가용 메모리 약 227MiB, Swap 사용 약 404/1024MiB, 디스크 여유 약 11GiB |
+| 영화 | 57건; 개봉일 누락 33, 포스터 URL 누락 38, overview 누락 53 |
+| 포스터 캐시 | SUCCESS 19 / FAILED 20 / PROCESSING 15; PROCESSING 15건은 10분 경과 |
+| FAILED retry_count | 1~28; 기본 운영 실패 상한 3 이상인 기존 행은 자동 복구에서 제외됨 |
+| 수집 cursor | movie_catalog_sync_state 0건: 승인 후 초기 커서부터 시작 |
+| 리뷰 | 1건; 홈페이지·리뷰 목록·요약 API 각 1회 HTTP 200 확인 |
+| RAG | 비활성 유지 |
+
+메모리·응답시간은 단일 관측이며 부하 안정성/성능 개선 실측이 아니다. 운영 리뷰 목록 및 요약 요청은 각각 약 0.85/0.75초였으나 호스트→Sydney 왕복 지연을 포함한다. 브라우저 렌더링 지연 개선은 Mock 회귀 테스트로 검증했고 실제 개선 화면은 배포 후 확인한다.
+
+장르 토큰별 중복 집계(동일 영화가 여러 장르에 포함됨): 드라마 13, 액션 5, 애니메이션 5, 서부극 5, 코미디 2, 멜로/로맨스 2, 미스터리 2, 공포 2, SF 1, 다큐멘터리 1, 판타지 1, 성인물 1, 기타 14. 스릴러·어드벤처·가족·전쟁·사극은 0, 장르 공란 13건이다. 기존 전체 장르 수집 커서를 재사용하며 특정 장르만 별도 수집하는 코드를 만들지 않는다. 1페이지 수집으로 모든 장르와 홈/전체보기 데이터가 충분해진다고 보장하지 않는다.
+
+### 공급자 공식 정책과 서버 누적 사용량
+
+- [KOBIS 공식 이용약관 제4조](https://www.kobis.or.kr/kobisopenapi/homepg/board/findProvisionInfo.do)는 이용 가능 횟수 제한이 가능하다고 명시하지만 공개 약관·FAQ에서 현재 해당 키의 고정 일일 숫자를 확정할 수 없었다. 비공식 자료의 3,000회를 이 계정의 공식 한도로 단정하지 않는다.
+- [한국영상자료원 공식 API 신청 안내](https://www.koreafilm.or.kr/service/faq?type=08)에서 신청 경로는 확인했지만 공개 문서에서 현재 키의 일일 quota 숫자는 확인되지 않았다. KMDb API 상세 안내 페이지는 이번 조회 도구에서 열리지 않았다. 임의로 1,000회라고 확정하지 않는다.
+- [TMDb 공식 Rate Limiting](https://developer.themoviedb.org/docs/rate-limiting)은 과거 10초당 40회 제한 폐지, 현재 약 초당 40회 수준의 변경 가능한 보호 한도와 429 준수를 안내한다. 고정 일일 quota라고 해석하지 않는다.
+- 키를 공유하는 다른 PC/서비스 사용량은 운영 DB에 합산되지 않는다. 아래 수치는 공급자 실제 성공 횟수나 키 전체 사용량이 아니라 운영 DB 예약 카운터다. 이번 작업의 실제 영화 API 요청은 0회다.
+
+| 공급자 | 12/04 KST PREFETCH | USER_SEARCH | DB 전체 기간 예약 합계 |
+|---|---:|---:|---:|
+| KOBIS | 0 | 5 | 23 |
+| KMDb | 30 | 0 | 227 |
+| TMDb | 33 | 0 | 225 |
+
+기존 운영 자체 일일 예산 설정은 공급자 모두 0이었다. 아래는 공식 quota가 아니라 이 사용량을 반영한 **사용자 승인 대기 중 MOMO 자체 초기 예산 제안**이며 실제 적용하지 않았다. 공개 한도 미확정 자체를 이유로 새 안전장치를 구현하지 않는다. 기존 429/인증/예산/시간 오류가 발생하면 반복 강행하지 않고 중단한다.
+
+### 한 번에 승인할 소량 실행안
+
+| 설정 | 제안값·의미 |
+|---|---|
+| MOMO_KOBIS_DAILY_BUDGET / MOMO_KMDB_DAILY_BUDGET / MOMO_TMDB_DAILY_BUDGET | 각각 100: 자체 일일 예약 상한. PREFETCH 90 / 사용자 10을 분리 보존 |
+| 기존 사용량 반영 PREFETCH 잔여 | KOBIS 90 / KMDb 60 / TMDb 57. 실행 직전 최신 카운터로 다시 계산 |
+| MOMO_MAINTENANCE_ENABLED | 승인된 관찰 시간에만 true |
+| MOMO_MAINTENANCE_MAX_DURATION_MS | 30000 유지 |
+| MOMO_MAINTENANCE_CATALOG_MAX_PAGES | 1 |
+| MOMO_MAINTENANCE_METADATA_MAX_ITEMS | 1 |
+| MOMO_MAINTENANCE_POSTER_MAX_ITEMS | 2 |
+| MOMO_MAINTENANCE_POSTER_MAX_FAILURES | 3 유지, 기존 누적 실패값 초기화 없음 |
+| MOMO_MAINTENANCE_MAX_KOBIS_CALLS | 실행당 2 |
+| MOMO_MAINTENANCE_MAX_KMDB_CALLS / MAX_TMDB_CALLS | 각각 실행당 5 |
+
+이 일일 예산은 초기 실험의 추가 호출 허용량 자체가 아니다. 각 작업을 **하나씩 활성화하여 첫 실행만 관찰**하고 중단한다. 기존 fixedDelay 설정(카탈로그/메타데이터/포스터)을 승인된 임시 실행 설정에서 각각 3,600,000ms로 늘려 다음 자동 실행까지 여유를 둔다. 다음 실행 전에 비활성으로 되돌리는 절차가 필요하며, 단발 실행 API나 새 스케줄러를 추가하지 않는다. 기존 환경 설정 우선순위와 실제 적용값은 승인 후 기동 시 확인한다. 기본 5초/60초/15초 주기로 계속 켜 놓는 안은 승인 대상이 아니다.
+
+1. CI 통과 및 별도 승인 배포로 먼저 최신 안전장치를 운영에 반영한다.
+2. 카탈로그만 1 tick: KOBIS 목록 1페이지 최대 100개 후보. 기존 코드가 포스터를 PENDING으로 등록하고 별도 재시도 작업에 맡기는 구조를 유지한다.
+3. 상세 보완만 1 tick: 영화 1건. 필요한 공급자별 시도는 실행 상한에서 중단될 수 있으므로 완료를 보장하지 않는다.
+4. 포스터 재시도만 1 tick: 최대 2건. 기존 claim/token, 오래된 PROCESSING 회수, FAILED 상한을 그대로 사용한다.
+5. 각 단계의 작업·비동기 완료 및 예약 증가량을 확인하고 비활성화한다. 3개 첫 tick의 유지보수 외부 API 시도 상한 합계는 KOBIS 최대 4(재시도를 포함하여 목록 실행 2+상세 실행 2), KMDb/TMDb 각각 최대 10(상세 5+포스터 5)이다. 캐시·중단·누락 후보로 실제 값은 적을 수 있다. 일반 사용자 트래픽 및 포스터 이미지 파일 다운로드는 이 숫자에 포함되지 않는다.
+6. 마지막 작업 종료 후 장르별 건수·필드 누락·포스터 상태·cursor와 메모리/Swap/OOM을 읽기 전용 비교한다. 후속 페이지/복구는 그 결과로 규모를 결정하며 전체 수집 완료로 판정하지 않는다.
+
+기존 3회 이상 FAILED의 복구 필요성, 외부 원본에 없는 개봉일/포스터, 전체 장르의 충분한 데이터 확보, OAuth/Firebase/WebSocket 운영 종합 비교는 여전히 완료 판정 전이다. 기존 PASS 검증을 반복하지 않았고 이번 변경만으로 풀스택 전체 정상화를 선언하지 않는다. 실제 운영 데이터·Volume·Flyway·Atlas·RAG·AWS/CI 인프라는 변경하지 않았다.
