@@ -52,15 +52,17 @@ public class MoviePosterRetryScheduler {
     // 신규 수집으로 스레드 풀에 등록되지 못한 포스터 작업을 작은 배치로 다시 등록한다.
     @Scheduled(fixedDelayString = "${momo.poster.retry.delay-ms:15000}")
     public void retryPendingPosterDownloads() {
-        if (maxFailures <= 0) return;
         var run = maintenance.begin(MovieMaintenance.Job.POSTER);
         if (run == null) return;
         try (var scope = run.attach(); var trace = com.momo.backend.observability.ApiCallTrace.open(
                 com.momo.backend.observability.ApiCallTrace.Source.SCHEDULER)) {
+            if (maxFailures < 0 || (run.requiresApproval() && maxFailures == 0)) return;
             List<MoviePosterCache> candidates = new ArrayList<>();
             candidates.addAll(posterCacheRepository.findTop50ByStatusOrderByPriorityAscUpdatedAtAsc(PosterStatus.PENDING));
             // 실패 횟수에 따라 1분 → 2분 → 5분 → 최대 10분 간격으로 재시도한다.
-            posterCacheRepository.findRetryableFailures(maxFailures, PageRequest.of(0, 50))
+            (maxFailures == 0
+                    ? posterCacheRepository.findTop50ByStatusOrderByPriorityAscUpdatedAtAsc(PosterStatus.FAILED)
+                    : posterCacheRepository.findRetryableFailures(maxFailures, PageRequest.of(0, 50)))
                     .stream()
                     .filter(this::isRetryReady)
                     .forEach(candidates::add);

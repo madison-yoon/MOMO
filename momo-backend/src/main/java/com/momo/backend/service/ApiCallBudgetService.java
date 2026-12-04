@@ -56,10 +56,10 @@ public class ApiCallBudgetService {
         long dailyLimit = dailyLimitFor(normalizedProvider);
         MovieMaintenance.Run run = MovieMaintenance.current();
         if (run != null) {
-            if (dailyLimit <= 0) throw run.stop("daily-limit-not-configured");
+            if (run.requiresApproval() && dailyLimit <= 0) throw run.stop("daily-limit-not-configured");
             run.beforeCall(normalizedProvider);
         }
-        TrafficType effectiveTraffic = run == null ? trafficType : TrafficType.PREFETCH;
+        TrafficType effectiveTraffic = run != null && run.requiresApproval() ? TrafficType.PREFETCH : trafficType;
         LocalDate today = LocalDate.now(KOREA_ZONE);
         String budgetId = normalizedProvider + "_" + today;
 
@@ -84,7 +84,7 @@ public class ApiCallBudgetService {
                 // 커밋 완료 후 반환하므로 호출자는 그 뒤에만 외부 HTTP를 실행한다.
                 return;
             } catch (RuntimeException failure) {
-                if (run != null && failure instanceof ApiBudgetExceededException) throw run.stop("daily-budget-exhausted");
+                if (run != null && run.requiresApproval() && failure instanceof ApiBudgetExceededException) throw run.stop("daily-budget-exhausted");
                 // 커밋 결과 불명·롤백 실패는 재시도하지 않아 중복 차감을 피한다.
                 if (workFinished[0] || failure instanceof TransactionSystemException
                         || attempt >= MAX_ATTEMPTS || !isRetryableLock(failure)) {

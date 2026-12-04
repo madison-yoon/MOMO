@@ -212,5 +212,22 @@ class ApiCallBudgetServiceTest {
         verify(repository).incrementDemandIfAvailable(anyString(), eq(100L));
         verify(repository, never()).incrementPrefetchIfAvailable(anyString(), anyLong());
     }
+    @Test void localMaintenanceKeepsZeroDailyBudgetRecordingAndOriginalTrafficType() {
+        ReflectionTestUtils.setField(service, "kobisDailyLimit", 0L);
+        var policy = new MovieMaintenance(service);
+        var env = new org.springframework.core.env.StandardEnvironment(); env.setActiveProfiles("local");
+        ReflectionTestUtils.setField(policy, "environment", env);
+        ReflectionTestUtils.setField(policy, "policy", "development");
+        ReflectionTestUtils.setField(policy, "enabled", true);
+        ReflectionTestUtils.setField(policy, "maxDurationMs", 0L);
+        var run = policy.begin(MovieMaintenance.Job.CATALOG);
+        try (var scope = run.attach()) {
+            service.acquire("KOBIS", ApiCallBudgetService.TrafficType.USER_SEARCH);
+            service.acquire("KOBIS", ApiCallBudgetService.TrafficType.PREFETCH);
+        }
+        verify(repository).incrementDemandIfAvailable(anyString(), eq(Long.MAX_VALUE));
+        verify(repository).incrementPrefetchIfAvailable(anyString(), eq(Long.MAX_VALUE));
+        assertEquals(1, demandUsed); assertEquals(1, prefetchUsed);
+    }
 
 }

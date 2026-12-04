@@ -131,5 +131,29 @@ class MovieMaintenanceTest {
         context.refresh();
         return context;
     }
+    @Test void developmentPolicyPreservesLegacyZeroBudgetAndNoTimeLimit() {
+        var budgets = mock(ApiCallBudgetService.class);
+        var policy = new MovieMaintenance(budgets);
+        var env = new org.springframework.core.env.StandardEnvironment(); env.setActiveProfiles("local");
+        ReflectionTestUtils.setField(policy, "environment", env);
+        ReflectionTestUtils.setField(policy, "policy", "development");
+        ReflectionTestUtils.setField(policy, "enabled", true);
+        ReflectionTestUtils.setField(policy, "maxDurationMs", 0L);
+        var run = policy.begin(MovieMaintenance.Job.METADATA);
+        assertNotNull(run);
+        assertFalse(run.requiresApproval());
+        assertEquals(Long.MAX_VALUE, ReflectionTestUtils.getField(run, "durationNanos"));
+        for (int i = 0; i < 20; i++) run.beforeCall("KOBIS");
+        verifyNoInteractions(budgets);
+    }
+
+    @Test void productionProfileRejectsDevelopmentPolicyEvenWithLocalAlsoIncluded() {
+        var policy = new MovieMaintenance(mock(ApiCallBudgetService.class));
+        var env = new org.springframework.core.env.StandardEnvironment(); env.setActiveProfiles("production", "local");
+        ReflectionTestUtils.setField(policy, "environment", env);
+        ReflectionTestUtils.setField(policy, "policy", "development");
+        ReflectionTestUtils.setField(policy, "enabled", true);
+        assertThrows(IllegalStateException.class, () -> policy.begin(MovieMaintenance.Job.CATALOG));
+    }
 
 }
