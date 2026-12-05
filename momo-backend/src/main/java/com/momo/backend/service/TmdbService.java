@@ -136,6 +136,8 @@ public class TmdbService {
                             "",
                             "TMDb"));
                 }
+            } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException stopped) {
+                throw stopped;
             } catch (Exception e) {
                 // 한글 제목 검색이 실패해도 영문 제목 검색은 계속 진행한다.
                 log.warn("TMDb 상세정보 검색 실패 - 검색어: {}", searchTitle, e);
@@ -517,7 +519,7 @@ public class TmdbService {
 
                                     candidateDirector = String.join(", ", directors);
                                 }
-                            } catch (ApiCallBudgetService.ApiBudgetExceededException exhausted) {
+                            } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException exhausted) {
                                 throw exhausted;
                             } catch (Exception e) {
                                 // 상세정보 조회가 실패해도 검색 결과의 개봉연도로 검증을 계속한다.
@@ -543,7 +545,12 @@ public class TmdbService {
                         bestPosterUrl = posterUrl;
                     }
                 }
-            } catch (ApiCallBudgetService.ApiBudgetExceededException exhausted) {
+            } catch (MovieMaintenance.CallLimitReached complete) {
+                if (bestPosterUrl == null) throw complete;
+                var run = MovieMaintenance.current();
+                if (run != null && !run.isActive()) throw run.stop("poster-interrupted");
+                break;
+            } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException exhausted) {
                 throw exhausted;
             } catch (Exception e) {
                 // 한글 제목 검색이 실패해도 영문 제목 검색은 계속한다.
@@ -617,6 +624,8 @@ public class TmdbService {
                     return Optional.of(overview);
                 }
             }
+        } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException stopped) {
+            throw stopped;
         } catch (Exception e) {
             log.warn("TMDb 영화 줄거리 조회 실패 - 제목: {}", title, e);
         }

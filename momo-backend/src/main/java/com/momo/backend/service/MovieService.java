@@ -661,30 +661,38 @@ public class MovieService {
         // 1. DB에 저장된 영화가 있는 경우
         if (savedMovie != null) {
 
-            // 상세정보가 이미 충분하면 외부 API 호출 없음
-            if (!hasMissingDetails(savedMovie)) {
-                supplementOverview(savedMovie);
-                checkMaintenanceActive();
-                return toDetailResponse(moviePersistenceService.saveDetail(MovieDetailUpdate.from(savedMovie), true));
-            }
-
-            // 검색 목록에서 생성된 부분 정보라면 KOBIS 상세정보로 보완
-            if (savedMovie.canAttemptKobisDetail(LocalDateTime.now())) {
-                savedMovie.markKobisDetailAttempted(LocalDateTime.now());
-                try {
-                    log.info("KOBIS 상세정보 API 요청. movieCode: {}", movieCode);
-                    supplementFromKobis(savedMovie);
-                } catch (Exception e) {
-                    log.warn("KOBIS 상세정보 보완 실패. KOBIS 검색 결과와 외부 API로 추가 보완합니다. movieCode: {}",
-                            movieCode, e);
+            try {
+                // 상세정보가 이미 충분하면 외부 API 호출 없음
+                if (!hasMissingDetails(savedMovie)) {
+                    supplementOverview(savedMovie);
+                    checkMaintenanceActive();
+                    return toDetailResponse(moviePersistenceService.saveDetail(MovieDetailUpdate.from(savedMovie), true));
                 }
 
-                // 상세 API에 누락된 개봉일·감독은 KOBIS 영화 목록에서 같은 영화 코드로 재확인한다.
-                supplementFromKobisSearch(savedMovie);
-            }
-            supplementMissingDetails(savedMovie);
-            supplementOverview(savedMovie);
+                // 검색 목록에서 생성된 부분 정보라면 KOBIS 상세정보로 보완
+                if (savedMovie.canAttemptKobisDetail(LocalDateTime.now())) {
+                    try {
+                        log.info("KOBIS 상세정보 API 요청. movieCode: {}", movieCode);
+                        supplementFromKobis(savedMovie);
+                        savedMovie.markKobisDetailAttempted(LocalDateTime.now());
+                    } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException stopped) {
+                        throw stopped;
+                    } catch (Exception e) {
+                        savedMovie.markKobisDetailAttempted(LocalDateTime.now());
+                        log.warn("KOBIS 상세정보 보완 실패. KOBIS 검색 결과와 외부 API로 추가 보완합니다. movieCode: {}",
+                                movieCode, e);
+                    }
 
+                    // 상세 API에 누락된 개봉일·감독은 KOBIS 영화 목록에서 같은 영화 코드로 재확인한다.
+                    supplementFromKobisSearch(savedMovie);
+                }
+                supplementMissingDetails(savedMovie);
+                supplementOverview(savedMovie);
+
+            } catch (MovieMaintenance.CallLimitReached complete) {
+                // Only normal finite-search completion may retain verified enrichment.
+                // No further external search; a deadline/interrupt still forbids storage.
+            }
             checkMaintenanceActive();
             return toDetailResponse(moviePersistenceService.saveDetail(MovieDetailUpdate.from(savedMovie), true));
         }
@@ -693,9 +701,13 @@ public class MovieService {
         log.info("KOBIS 상세정보 API 요청. movieCode: {}", movieCode);
         Movie newMovie = fetchMovieDetailFromKobis(movieCode);
         newMovie.markKobisDetailAttempted(LocalDateTime.now());
-        supplementFromKobisSearch(newMovie);
-        supplementMissingDetails(newMovie);
-        supplementOverview(newMovie);
+        try {
+            supplementFromKobisSearch(newMovie);
+            supplementMissingDetails(newMovie);
+            supplementOverview(newMovie);
+        } catch (MovieMaintenance.CallLimitReached complete) {
+            // The KOBIS response was verified before optional enrichment began.
+        }
 
         checkMaintenanceActive();
         return toDetailResponse(moviePersistenceService.saveDetail(MovieDetailUpdate.from(newMovie), false));
@@ -766,6 +778,8 @@ public class MovieService {
                             movie.getMovieCode(), searchTitle);
                     return;
                 }
+            } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException stopped) {
+                throw stopped;
             } catch (Exception e) {
                 log.warn("KOBIS 영화 목록 보완 조회 실패. movieCode: {}, searchTitle: {}",
                         movie.getMovieCode(), searchTitle, e);
@@ -837,6 +851,8 @@ public class MovieService {
                     watchGrade,
                     "KOBIS");
 
+        } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException stopped) {
+            throw stopped;
         } catch (Exception e) {
 
             throw new IllegalStateException(
@@ -907,6 +923,8 @@ public class MovieService {
                     String.join(",", actors),
                     watchGrade);
 
+        } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException stopped) {
+            throw stopped;
         } catch (Exception e) {
 
             throw new IllegalStateException(
@@ -926,14 +944,13 @@ public class MovieService {
             return;
         }
 
-        movie.markSupplementAttempted(now);
-
         kmdbService.findMovieSupplement(
                 movie.getTitle(),
                 movie.getTitleEn(),
                 movie.getReleaseDate(),
                 movie.getDirector())
                 .ifPresent(candidate -> applySupplement(movie, candidate));
+        movie.markSupplementAttempted(now);
 
         if (hasMissingDetails(movie)) {
 
@@ -954,11 +971,11 @@ public class MovieService {
             return;
         }
 
-        movie.markOverviewAttempted(LocalDateTime.now());
         tmdbService.findMovieOverview(
                 movie.getTitle(),
                 movie.getReleaseDate())
                 .ifPresent(movie::updateOverview);
+        movie.markOverviewAttempted(LocalDateTime.now());
     }
 
     private void applySupplement(

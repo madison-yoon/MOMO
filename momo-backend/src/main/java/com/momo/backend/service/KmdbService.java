@@ -121,6 +121,8 @@ public class KmdbService {
                         }
                     }
                 }
+            } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException stopped) {
+                throw stopped;
             } catch (Exception e) {
                 // 한글 제목 검색이 실패해도 영문 제목 검색은 계속 진행한다.
                 log.warn("KMDb 상세정보 검색 실패 - 검색어: {}", searchTitle, e);
@@ -343,7 +345,13 @@ public class KmdbService {
                         }
                     }
                 }
-            } catch (ApiCallBudgetService.ApiBudgetExceededException exhausted) {
+            } catch (MovieMaintenance.CallLimitReached complete) {
+                // Keep only an already verified, unambiguous candidate.
+                if (bestPosterUrl == null || bestCandidateKeys.size() != 1) throw complete;
+                var run = MovieMaintenance.current();
+                if (run != null && !run.isActive()) throw run.stop("poster-interrupted");
+                break;
+            } catch (MovieMaintenance.Stopped | ApiCallBudgetService.ApiBudgetExceededException exhausted) {
                 throw exhausted;
             } catch (Exception e) {
                 // KMDb 한글 제목 검색에 실패해도 영문 제목 검색은 계속한다.
