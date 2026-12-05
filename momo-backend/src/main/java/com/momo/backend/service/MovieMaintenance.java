@@ -78,7 +78,7 @@ public class MovieMaintenance {
         private final boolean requiresApproval;
         private final Map<String, Long> caps, used = new HashMap<>();
         private int items, outstandingTasks;
-        private boolean stopped, submissionFinished;
+        private boolean stopped, submissionFinished, callsFinished;
         public Run(int maxItems, Duration duration, Map<String, Long> caps) {
             this(maxItems, duration, caps, System::nanoTime);
         }
@@ -103,13 +103,19 @@ public class MovieMaintenance {
             return !stopped;
         }
         public synchronized boolean tryStartItem() {
-            if (!isActive() || items >= maxItems) return false;
+            if (!isActive() || callsFinished || items >= maxItems) return false;
             items++; return true;
         }
         public synchronized void beforeCall(String provider) {
             if (!isActive()) throw stop("deadline-or-stop");
+            if (!caps.containsKey(provider)) throw stop("provider-not-approved");
             long count = used.getOrDefault(provider, 0L);
-            if (count >= caps.getOrDefault(provider, 0L)) throw stop("call-limit");
+            // A finite search ending is not cancellation: verified results may still commit
+            // while the original deadline/interrupt/explicit-stop checks remain active.
+            if (callsFinished || count >= caps.getOrDefault(provider, 0L)) {
+                callsFinished = true;
+                throw new CallLimitReached();
+            }
             used.put(provider, count + 1);
         }
         public synchronized Stopped stop(String reason) { stopped = true; return new Stopped(reason); }
@@ -123,7 +129,10 @@ public class MovieMaintenance {
             if (!closed) { closed = true; if (previous == null) CURRENT.remove(); else CURRENT.set(previous); }
         }
     }
-    public static final class Stopped extends RuntimeException {
+    public static final class CallLimitReached extends Stopped {
+        public CallLimitReached() { super("call-limit"); }
+    }
+    public static class Stopped extends RuntimeException {
         public Stopped(String reason) { super("영화 보완 실행 중단: " + reason); }
     }
 }

@@ -33,6 +33,7 @@ public class TmdbApiClient {
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
+                .requestInterceptor(com.momo.backend.observability.ApiCallTrace.interceptor())
                 .build();
         this.apiKey = apiKey;
         this.metrics = metrics;
