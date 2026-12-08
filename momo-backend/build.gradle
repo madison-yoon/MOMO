@@ -31,7 +31,7 @@ dependencies {
     implementation 'com.github.ben-manes.caffeine:caffeine:3.2.2'
 
     // Google Cloud 라이브러리 버전 관리
-    implementation platform('com.google.cloud:libraries-bom:26.88.1')
+    implementation platform('com.google.cloud:libraries-bom:26.95.0')
 
     // Firebase Admin SDK
     implementation 'com.google.firebase:firebase-admin:9.11.0'
