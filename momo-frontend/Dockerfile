@@ -1,5 +1,5 @@
 # React 18 / Create React App build
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 
 RUN corepack enable && corepack prepare yarn@1.22.22 --activate
